@@ -34,6 +34,14 @@
   const printBtn = $('print-btn');
   const printSheet = $('print-sheet');
   const installBtn = $('install-btn');
+  const yearNumber = $('year-number');
+  const yearLine = $('year-line');
+  const yearGrid = $('year-grid');
+  const prevYearBtn = $('prev-year');
+  const nextYearBtn = $('next-year');
+  const dayFilterEl = $('day-filter');
+  const dayFilterText = $('day-filter-text');
+  const clearDayBtn = $('clear-day');
 
   let entries = [];
   let lastExport = null;
@@ -41,6 +49,11 @@
   let beforeEntry = null;
   let focusAfterRender = null;
   let installPrompt = null;
+  let viewYear = new Date().getFullYear();
+  let activeDayKey = L.dayKey(new Date());
+  let filterDay = null;
+  let countsByDay = {};
+  const rovingDay = new Map();
 
   // ---- Storage ----
 
@@ -209,17 +222,33 @@
     daySection.hidden = false;
   }
 
+  // One-line note under the search box when the thread shows a single day.
+  function renderDayFilter() {
+    if (!filterDay) {
+      dayFilterEl.hidden = true;
+      return;
+    }
+    dayFilterText.textContent = L.dayFilterLabel(filterDay, new Date());
+    dayFilterEl.hidden = false;
+  }
+
   function renderThread() {
     const query = searchInput.value;
     const hasQuery = query.trim().length > 0;
-    const filtered = L.filterEntries(entries, query);
+    // A day filter with no entries left (for example after a delete) is dropped.
+    if (filterDay && !entries.some(function (e) { return L.dayKey(e.time) === filterDay; })) {
+      filterDay = null;
+    }
+    renderDayFilter();
+    const base = filterDay ? entries.filter(function (e) { return L.dayKey(e.time) === filterDay; }) : entries;
+    const filtered = L.filterEntries(base, query);
     const groups = L.groupByDay(filtered);
 
     threadEl.textContent = '';
 
     // Pinned entries sit above the day groups, oldest pin first.
-    // The section hides while a search is active.
-    if (!hasQuery) {
+    // The section hides while a search or a day filter is active.
+    if (!hasQuery && !filterDay) {
       const pinned = L.pinnedEntries(entries);
       if (pinned.length) {
         const section = document.createElement('section');
@@ -334,7 +363,7 @@
         time.className = 'print-time';
         time.textContent = L.formatTime(entry.time);
         meta.appendChild(time);
-        if (L.isPinned(entry)) {
+        if (L.isPinned(pinned)) {
           const pin = document.createElement('span');
           pin.className = 'print-pin';
           const dot = document.createElement('span');
@@ -344,289 +373,3 @@
           pin.appendChild(document.createTextNode('pinned'));
           meta.appendChild(pin);
         }
-        const text = document.createElement('p');
-        text.className = 'print-entry-text';
-        text.textContent = entry.text;
-        article.appendChild(meta);
-        article.appendChild(text);
-        section.appendChild(article);
-      });
-      printSheet.appendChild(section);
-    });
-  }
-
-  // Last backup line, and a gentle nudge only when there are entries and no recent backup.
-  function renderBackup() {
-    const state = L.backupLines(lastExport, entries.length, new Date());
-    backupLine.textContent = state.line;
-    backupNudge.textContent = state.nudge;
-    backupNudge.hidden = !state.nudge;
-  }
-
-  function renderAll() {
-    renderBefore();
-    renderOnThisDay();
-    renderThread();
-    renderWords();
-    renderPrintOptions();
-    renderBackup();
-  }
-
-  // ---- Actions ----
-
-  function onSend() {
-    const clean = textInput.value.replace(/\r\n?/g, '\n').trim();
-    if (!clean) {
-      setNotice(notice, 'Write something first.');
-      textInput.focus();
-      return;
-    }
-    const entry = L.createEntry(clean, new Date());
-    const next = entries.concat(entry).sort(function (a, b) {
-      return Date.parse(a.time) - Date.parse(b.time);
-    });
-    if (!saveState(next, lastExport)) {
-      setNotice(notice, 'Could not save. Browser storage is full or blocked. Your text is still in the box.', true);
-      return;
-    }
-    entries = next;
-    textInput.value = '';
-    confirmId = null;
-    setNotice(notice, 'kept');
-    renderAll();
-    textInput.focus();
-  }
-
-  function setPin(id, pin) {
-    const next = pin ? L.pinEntry(entries, id, new Date()) : L.unpinEntry(entries, id);
-    if (!saveState(next, lastExport)) {
-      setNotice(notice, 'Could not save the change. Browser storage is full or blocked.', true);
-      return;
-    }
-    entries = next;
-    confirmId = null;
-    renderAll();
-    // Keep keyboard focus on this entry's pin button after the re-render.
-    // When the entry is pinned, the first match is its Unpin button in the Pinned section.
-    const esc = window.CSS && CSS.escape ? CSS.escape(id) : id;
-    const target = threadEl.querySelector('.entry[data-id="' + esc + '"] [data-action="' + (pin ? 'unpin' : 'pin') + '"]');
-    if (target) target.focus();
-    setNotice(notice, pin ? 'pinned' : 'unpinned');
-  }
-
-  function askDelete(id) {
-    confirmId = id;
-    focusAfterRender = 'confirm-delete';
-    renderThread();
-  }
-
-  function cancelDelete() {
-    const id = confirmId;
-    confirmId = null;
-    focusAfterRender = 'delete';
-    renderThread();
-    if (id) {
-      const back = threadEl.querySelector('.entry[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"] [data-action="delete"]');
-      if (back) back.focus();
-    }
-    focusAfterRender = null;
-  }
-
-  function doDelete(id) {
-    const next = entries.filter(function (e) { return e.id !== id; });
-    if (!saveState(next, lastExport)) {
-      setNotice(notice, 'Could not save the change. Browser storage is full or blocked.', true);
-      return;
-    }
-    entries = next;
-    confirmId = null;
-    renderAll();
-    setNotice(notice, 'deleted');
-  }
-
-  function legacyCopy(text) {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.top = '0';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
-    ta.remove();
-    return ok;
-  }
-
-  async function copyEntry(entry) {
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(entry.text);
-      ok = true;
-    } catch (err) {
-      ok = legacyCopy(entry.text);
-    }
-    if (ok) setNotice(notice, 'copied');
-    else setNotice(notice, 'Could not copy. Select the text and copy it by hand.', true);
-  }
-
-  function onExport() {
-    const now = new Date();
-    const data = L.formatExport(entries);
-    const blob = new Blob([data], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = L.exportFileName(now);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    // Remember this export on this device: when it happened and how many entries it held.
-    const record = { at: now.toISOString(), count: entries.length };
-    if (saveState(entries, record)) lastExport = record;
-    renderBackup();
-    const n = entries.length;
-    setNotice(notice, n ? 'Exported ' + n + (n === 1 ? ' entry.' : ' entries.') : 'Exported an empty file.');
-  }
-
-  async function onImportFile(file) {
-    let content = '';
-    try {
-      content = await file.text();
-    } catch (err) {
-      setNotice(importNote, 'Could not read that file.', true);
-      return;
-    }
-    const incoming = L.parseExport(content);
-    const result = L.mergeImport(entries, incoming);
-    if (result.added > 0) {
-      if (!saveState(result.entries, lastExport)) {
-        setNotice(importNote, 'Could not save imported entries. Browser storage is full or blocked.', true);
-        return;
-      }
-      entries = result.entries;
-      confirmId = null;
-      renderAll();
-    }
-    setNotice(importNote, 'Added ' + result.added + '. Skipped ' + result.skipped + '.');
-  }
-
-  function onPrint() {
-    const key = printMonth.value;
-    if (!key) return;
-    buildPrintSheet(key);
-    window.print();
-  }
-
-  // ---- Events ----
-
-  sendBtn.addEventListener('click', onSend);
-
-  textInput.addEventListener('keydown', function (e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-      e.preventDefault();
-      onSend();
-    }
-  });
-
-  shuffleBtn.addEventListener('click', function () {
-    if (!beforeEntry) return;
-    refreshBefore(beforeEntry.id);
-    if (beforeEntry) {
-      const d = new Date(beforeEntry.time);
-      beforeText.textContent = beforeEntry.text;
-      beforeMeta.textContent = L.formatDayHeading(d) + ' ' + d.getFullYear() + ' at ' + L.formatTime(d);
-    }
-  });
-
-  searchInput.addEventListener('input', function () {
-    confirmId = null;
-    renderThread();
-  });
-
-  clearSearchBtn.addEventListener('click', function () {
-    searchInput.value = '';
-    confirmId = null;
-    renderThread();
-    searchInput.focus();
-  });
-
-  threadEl.addEventListener('click', function (e) {
-    const btn = e.target.closest('button[data-action]');
-    if (!btn) return;
-    const wrap = btn.closest('.entry');
-    if (!wrap) return;
-    const id = wrap.dataset.id;
-    const entry = entries.find(function (en) { return en.id === id; });
-    if (!entry) return;
-    const action = btn.dataset.action;
-    if (action === 'copy') copyEntry(entry);
-    else if (action === 'pin') setPin(id, true);
-    else if (action === 'unpin') setPin(id, false);
-    else if (action === 'delete') askDelete(id);
-    else if (action === 'confirm-delete') doDelete(id);
-    else if (action === 'confirm-cancel') cancelDelete();
-  });
-
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && confirmId !== null) {
-      e.preventDefault();
-      cancelDelete();
-    }
-  });
-
-  exportBtn.addEventListener('click', onExport);
-
-  printBtn.addEventListener('click', onPrint);
-
-  importBtn.addEventListener('click', function () { importInput.click(); });
-
-  importInput.addEventListener('change', function () {
-    const file = importInput.files && importInput.files[0];
-    importInput.value = '';
-    if (file) onImportFile(file);
-  });
-
-  // ---- Install prompt: show a small Install button only when the browser offers one ----
-
-  window.addEventListener('beforeinstallprompt', function (e) {
-    e.preventDefault();
-    installPrompt = e;
-    installBtn.hidden = false;
-  });
-
-  installBtn.addEventListener('click', function () {
-    if (!installPrompt) return;
-    const promptEvent = installPrompt;
-    installPrompt = null;
-    installBtn.hidden = true;
-    promptEvent.prompt();
-    if (promptEvent.userChoice && typeof promptEvent.userChoice.then === 'function') {
-      promptEvent.userChoice.then(function () {}, function () {});
-    }
-  });
-
-  window.addEventListener('appinstalled', function () {
-    installPrompt = null;
-    installBtn.hidden = true;
-  });
-
-  // ---- Start ----
-
-  const loaded = loadState();
-  entries = loaded.entries;
-  lastExport = loaded.lastExport;
-  renderAll();
-  if (loaded.blocked) {
-    setNotice(notice, 'Browser storage is blocked. Pebbles cannot keep entries in this browser. Your text stays in the box.', true);
-  }
-
-  // Offline shell. If service workers are not available, the page still works online.
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('./sw.js').catch(function () {});
-    });
-  }
-})();
