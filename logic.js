@@ -294,6 +294,21 @@
     });
   }
 
+  // Search text after choosing a word from the word list.
+  // The same word again clears the search; a different word replaces it.
+  function wordSearch(query, word) {
+    const w = String(word == null ? '' : word).trim();
+    if (!w) return String(query == null ? '' : query);
+    return isActiveWord(query, w) ? '' : w;
+  }
+
+  // True when the search box holds exactly this word (ignoring case and outer spaces).
+  function isActiveWord(query, word) {
+    const w = String(word == null ? '' : word).trim().toLowerCase();
+    if (!w) return false;
+    return String(query == null ? '' : query).trim().toLowerCase() === w;
+  }
+
   // Group entries under day headings, oldest first.
   function groupByDay(entries) {
     const sorted = entries.slice().sort(byTime);
@@ -624,6 +639,8 @@
     mergeImport: mergeImport,
     topWords: topWords,
     filterEntries: filterEntries,
+    wordSearch: wordSearch,
+    isActiveWord: isActiveWord,
     groupByDay: groupByDay,
     onThisDay: onThisDay,
     isFromToday: isFromToday,
