@@ -279,6 +279,67 @@ input, textarea { caret-color: var(--clay); }
 .backup-line { margin-top: 2px; }
 .backup-nudge { color: var(--clay-dark); font-size: 0.8rem; margin-top: 1px; }
 
+/* Showing one day (from the year card) */
+.day-filter { margin-top: 8px; }
+.link-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--clay-dark);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.link-btn:hover { color: var(--clay-deeper); }
+
+/* Your year */
+.year-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.year-number { font-size: 1.35rem; font-weight: 650; line-height: 1.2; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.year-nav { display: flex; gap: 6px; flex-wrap: wrap; }
+.year-line { margin-top: 8px; min-height: 1.2em; }
+/* Month blocks: 3 per row on a phone (6 x 88 px cannot fit 390 px), 4 on a small tablet, 6 on desktop. */
+.year-grid {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  justify-content: space-between;
+  gap: 12px 8px;
+  margin-top: 8px;
+}
+.month { display: flex; flex-direction: column; gap: 4px; }
+.month-label {
+  color: var(--dim);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+}
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 10px);
+  grid-auto-rows: 10px;
+  gap: 3px;
+}
+.cal-day {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+/* Paper palette only: faint empty day, clay for one entry, darker clay for two or more. */
+.cal-day.is-none { background: #E9E0D0; }
+.cal-day.is-one { background: var(--clay); }
+.cal-day.is-many { background: #8E4428; }
+.cal-day.is-future { background: transparent; cursor: default; }
+/* Today gets a clay ring around its square. */
+.cal-day.is-today { outline: 1.5px solid var(--clay); outline-offset: 1px; }
+/* The focused square gets the clay focus ring. */
+.cal-day:focus-visible { outline: 2px solid var(--clay); outline-offset: 1px; }
+
 /* Print a month */
 .print-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 .print-label { font-size: 0.88rem; color: var(--ink); margin-right: 2px; }
@@ -309,6 +370,14 @@ input, textarea { caret-color: var(--clay); }
   .page { padding-top: 40px; gap: 16px; }
   h1 { font-size: 1.7rem; }
   .words { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 480px) {
+  .year-grid { grid-template-columns: repeat(4, max-content); }
+}
+
+@media (min-width: 660px) {
+  .year-grid { grid-template-columns: repeat(6, max-content); }
 }
 
 @media (pointer: coarse) {
