@@ -1,0 +1,33 @@
+name: Tidy formatting
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build formatted files
+        run: |
+          cat .reformat/pebbles.1 .reformat/pebbles.2 > pebbles.js
+          cat .reformat/test.1 .reformat/test.2 > test.js
+      - name: Check only whitespace changed
+        run: |
+          git show HEAD:pebbles.js | tr -d '[:space:]' > /tmp/old-pebbles
+          tr -d '[:space:]' < pebbles.js > /tmp/new-pebbles
+          cmp /tmp/old-pebbles /tmp/new-pebbles
+          git show HEAD:test.js | tr -d '[:space:]' > /tmp/old-test
+          tr -d '[:space:]' < test.js > /tmp/new-test
+          cmp /tmp/old-test /tmp/new-test
+      - name: Run tests
+        run: node test.js
+      - name: Commit formatted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pebbles.js test.js
+          git commit -m "Reformat pebbles.js and test.js with 2-space indentation"
+          git push
