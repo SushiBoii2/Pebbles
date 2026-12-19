@@ -12,16 +12,32 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build formatted files
         run: |
-          cat .reformat/pebbles.1 .reformat/pebbles.2 > pebbles.js
-          cat .reformat/test.1 .reformat/test.2 > test.js
+          cat .reformat/pebbles.1 .reformat/pebbles.2 .reformat/pebbles.3 > pebbles.js
+          cat .reformat/test.1 .reformat/test.2 .reformat/test.3 > test.js
       - name: Check only whitespace changed
         run: |
-          git show HEAD:pebbles.js | tr -d '[:space:]' > /tmp/old-pebbles
-          tr -d '[:space:]' < pebbles.js > /tmp/new-pebbles
-          cmp /tmp/old-pebbles /tmp/new-pebbles
-          git show HEAD:test.js | tr -d '[:space:]' > /tmp/old-test
-          tr -d '[:space:]' < test.js > /tmp/new-test
-          cmp /tmp/old-test /tmp/new-test
+          git show HEAD:pebbles.js > /tmp/old-pebbles.js
+          git show HEAD:test.js > /tmp/old-test.js
+          node -e "
+          const fs = require('fs');
+          const norm = function (s) { return s.replace(/\s+/g, ''); };
+          ['pebbles.js', 'test.js'].forEach(function (f) {
+            const a = norm(fs.readFileSync('/tmp/old-' + f, 'utf8'));
+            const b = norm(fs.readFileSync(f, 'utf8'));
+            console.log(f, 'old', a.length, 'new', b.length, 'same', a === b);
+            if (a !== b) {
+              for (let i = 0; i < Math.max(a.length, b.length); i++) {
+                if (a[i] !== b[i]) {
+                  console.log('first diff at', i);
+                  console.log('old:', JSON.stringify(a.slice(i - 40, i + 40)));
+                  console.log('new:', JSON.stringify(b.slice(i - 40, i + 40)));
+                  break;
+                }
+              }
+              process.exit(1);
+            }
+          });
+          "
       - name: Run tests
         run: node test.js
       - name: Commit formatted files
