@@ -2,7 +2,14 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const L = require('./logic.js');
+
+const ROOT = __dirname;
+function readAppFile(rel) {
+  return fs.readFileSync(path.join(ROOT, rel), 'utf8');
+}
 
 let passed = 0;
 let failed = 0;
@@ -422,6 +429,75 @@ test('pinned entries keep their mark in the print data for a month', function ()
   assert.deepStrictEqual(days.map(function (g) { return g.heading; }), ['Tue 1 Dec', 'Wed 2 Dec']);
   assert.strictEqual(L.isPinned(days[1].entries[0]), true);
   assert.strictEqual(days[1].entries[0].text, 'pinned december entry');
+});
+
+// ---- App shell, manifest and offline files (no browser needed) ----
+
+test('manifest has the right fields and valid icon files', function () {
+  const manifest = JSON.parse(readAppFile('manifest.webmanifest'));
+  assert.strictEqual(manifest.name, 'Pebbles');
+  assert.strictEqual(manifest.short_name, 'Pebbles');
+  assert.strictEqual(manifest.description, 'A quiet notebook for small everyday things.');
+  assert.strictEqual(manifest.start_url, './');
+  assert.strictEqual(manifest.scope, './');
+  assert.strictEqual(manifest.display, 'standalone');
+  assert.strictEqual(manifest.background_color, '#F7F2E8');
+  assert.strictEqual(manifest.theme_color, '#F7F2E8');
+  assert.strictEqual(manifest.orientation, 'any');
+  assert.ok(Array.isArray(manifest.icons));
+
+  const marks = manifest.icons.map(function (i) { return i.sizes + '|' + (i.purpose || 'any'); });
+  assert.ok(marks.indexOf('192x192|any') !== -1, '192 icon');
+  assert.ok(marks.indexOf('512x512|any') !== -1, '512 icon');
+  assert.ok(marks.indexOf('512x512|maskable') !== -1, 'maskable 512 icon');
+
+  manifest.icons.forEach(function (icon) {
+    assert.strictEqual(icon.type, 'image/png');
+    const file = path.join(ROOT, icon.src);
+    assert.ok(fs.existsSync(file), 'missing icon ' + icon.src);
+    const png = fs.readFileSync(file);
+    assert.deepStrictEqual(Array.from(png.subarray(0, 8)), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    assert.strictEqual(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), icon.sizes, 'size of ' + icon.src);
+  });
+});
+
+test('app shell files exist and the service worker lists them', function () {
+  const files = [
+    'index.html', 'pebbles.css', 'pebbles.js', 'logic.js', 'sw.js',
+    'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
+    'icons/icon-maskable-512.png', 'tools/make-icons.js'
+  ];
+  files.forEach(function (rel) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), 'missing ' + rel);
+  });
+
+  const sw = readAppFile('sw.js');
+  assert.ok(/const CACHE_VERSION = 'pebbles-[a-z0-9-]+';/.test(sw), 'cache version constant');
+  assert.ok(sw.indexOf("'./'") !== -1, 'sw.js should cache ./');
+  [
+    'index.html', 'pebbles.css', 'pebbles.js', 'logic.js', 'manifest.webmanifest',
+    'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'
+  ].forEach(function (rel) {
+    assert.ok(sw.indexOf("'./" + rel + "'") !== -1, 'sw.js should cache ' + rel);
+  });
+  assert.ok(sw.indexOf('skipWaiting') !== -1, 'uses skipWaiting');
+  assert.ok(sw.indexOf('clients.claim') !== -1, 'uses clients.claim');
+});
+
+test('index.html links the manifest, theme colour and icons', function () {
+  const html = readAppFile('index.html');
+  assert.ok(html.indexOf('<meta name="theme-color" content="#F7F2E8">') !== -1, 'theme-color meta');
+  assert.ok(html.indexOf('<link rel="manifest" href="manifest.webmanifest">') !== -1, 'manifest link');
+  assert.ok(html.indexOf('<link rel="apple-touch-icon" href="icons/icon-192.png">') !== -1, 'apple touch icon');
+  assert.ok(html.indexOf('sizes="192x192" href="icons/icon-192.png"') !== -1, '192 icon link');
+  assert.ok(html.indexOf('sizes="512x512" href="icons/icon-512.png"') !== -1, '512 icon link');
+});
+
+test('app files have no external URLs', function () {
+  ['index.html', 'pebbles.css', 'pebbles.js', 'logic.js', 'sw.js', 'manifest.webmanifest'].forEach(function (rel) {
+    const text = readAppFile(rel);
+    assert.ok(!/https?:\/\//i.test(text), rel + ' should not mention an external URL');
+  });
 });
 
 // ---- Summary ----
