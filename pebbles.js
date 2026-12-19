@@ -321,8 +321,12 @@
     }
     entries = next;
     confirmId = null;
-    focusAfterRender = pin ? 'unpin' : 'pin';
     renderAll();
+    // Keep keyboard focus on this entry's pin button after the re-render.
+    // When the entry is pinned, the first match is its Unpin button in the Pinned section.
+    const esc = window.CSS && CSS.escape ? CSS.escape(id) : id;
+    const target = threadEl.querySelector('.entry[data-id="' + esc + '"] [data-action="' + (pin ? 'unpin' : 'pin') + '"]');
+    if (target) target.focus();
     setNotice(notice, pin ? 'pinned' : 'unpinned');
   }
 
