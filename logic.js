@@ -57,7 +57,8 @@
     return {
       id: id || makeId(),
       text: clean,
-      time: new Date(toMs(when)).toISOString()
+      time: new Date(toMs(when)).toISOString(),
+      pinnedAt: null
     };
   }
 
@@ -85,30 +86,35 @@
     return dayKey(d) + 'T' + formatTime(d);
   }
 
-  // Export entries as plain text: one line per entry, "YYYY-MM-DDTHH:MM | text".
+  // Export entries as plain text, oldest first: "YYYY-MM-DDTHH:MM | text".
+  // Pinned entries get a leading "* " before the date.
   // Newlines inside the text are written as "\n".
   function formatExport(entries) {
     const lines = entries.slice().sort(byTime).map(function (entry) {
       const text = String(entry.text)
         .replace(/\r\n?/g, '\n')
         .replace(/\n/g, '\\n');
-      return formatStamp(entry.time) + ' | ' + text;
+      const mark = isPinned(entry) ? '* ' : '';
+      return mark + formatStamp(entry.time) + ' | ' + text;
     });
     return lines.length ? lines.join('\n') + '\n' : '';
   }
 
   // Read an exported file back into entries. Bad lines are skipped.
+  // A leading "* " marks a pinned entry. Older files without it import as unpinned.
   function parseExport(content) {
     const out = [];
     const lines = String(content == null ? '' : content).replace(/^\uFEFF/, '').split(/\r?\n/);
+    let pinSeq = 0;
     for (let i = 0; i < lines.length; i++) {
-      const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}) \| (.*)$/.exec(lines[i]);
+      const m = /^(\* )?(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}) \| (.*)$/.exec(lines[i]);
       if (!m) continue;
-      const year = Number(m[1]);
-      const month = Number(m[2]);
-      const day = Number(m[3]);
-      const hour = Number(m[4]);
-      const minute = Number(m[5]);
+      const pinned = m[1] === '* ';
+      const year = Number(m[2]);
+      const month = Number(m[3]);
+      const day = Number(m[4]);
+      const hour = Number(m[5]);
+      const minute = Number(m[6]);
       const date = new Date(year, month - 1, day, hour, minute, 0, 0);
       if (
         date.getFullYear() !== year || date.getMonth() !== month - 1 ||
@@ -116,11 +122,50 @@
       ) {
         continue;
       }
-      const text = m[6].replace(/\\n/g, '\n');
+      const text = m[7].replace(/\\n/g, '\n');
       if (!text.trim()) continue;
-      out.push({ id: makeId(), text: text, time: date.toISOString() });
+      out.push({
+        id: makeId(),
+        text: text,
+        time: date.toISOString(),
+        pinnedAt: pinned ? new Date(++pinSeq).toISOString() : null
+      });
     }
     return out;
+  }
+
+  // ---- Pins ----
+
+  // An entry is pinned when it has a valid pinnedAt time.
+  function isPinned(entry) {
+    return !!(entry && typeof entry.pinnedAt === 'string' && !isNaN(Date.parse(entry.pinnedAt)));
+  }
+
+  // Pinned entries, oldest pin first.
+  function pinnedEntries(entries) {
+    return entries.filter(isPinned).sort(function (a, b) {
+      const diff = Date.parse(a.pinnedAt) - Date.parse(b.pinnedAt);
+      if (diff !== 0) return diff;
+      return byTime(a, b);
+    });
+  }
+
+  // Pin one entry. An entry that is already pinned keeps its first pin time.
+  function pinEntry(entries, id, now) {
+    const when = now === undefined ? new Date() : now;
+    const pinnedAt = new Date(toMs(when)).toISOString();
+    return entries.map(function (entry) {
+      if (entry.id !== id || isPinned(entry)) return entry;
+      return { id: entry.id, text: entry.text, time: entry.time, pinnedAt: pinnedAt };
+    });
+  }
+
+  // Unpin one entry. The entry stays in the list.
+  function unpinEntry(entries, id) {
+    return entries.map(function (entry) {
+      if (entry.id !== id) return entry;
+      return { id: entry.id, text: entry.text, time: entry.time, pinnedAt: null };
+    });
   }
 
   // Two entries count as the same when the minute and the text are equal.
@@ -130,29 +175,39 @@
   }
 
   // Add only entries that are not already there. Same id, or same time and text, means a duplicate.
+  // Pins are kept. New pins join after pins that are already in the list, in file order.
   function mergeImport(existing, incoming) {
     const ids = new Set();
     const keys = new Set();
     const merged = [];
+    let maxPin = 0;
     for (let i = 0; i < existing.length; i++) {
       merged.push(existing[i]);
       ids.add(existing[i].id);
       keys.add(entryKey(existing[i]));
+      if (isPinned(existing[i])) maxPin = Math.max(maxPin, Date.parse(existing[i].pinnedAt));
     }
     let added = 0;
     let skipped = 0;
+    let pinSeq = 0;
     for (let i = 0; i < incoming.length; i++) {
       const item = incoming[i];
       if (!item || typeof item.text !== 'string' || !item.text.trim() || isNaN(toMs(item.time))) {
         skipped++;
         continue;
       }
-      const entry = { id: item.id || makeId(), text: item.text, time: new Date(toMs(item.time)).toISOString() };
+      const entry = {
+        id: item.id || makeId(),
+        text: item.text,
+        time: new Date(toMs(item.time)).toISOString(),
+        pinnedAt: null
+      };
       const key = entryKey(entry);
       if (ids.has(entry.id) || keys.has(key)) {
         skipped++;
         continue;
       }
+      if (isPinned(item)) entry.pinnedAt = new Date(maxPin + (++pinSeq)).toISOString();
       ids.add(entry.id);
       keys.add(key);
       merged.push(entry);
@@ -278,6 +333,10 @@
     formatExport: formatExport,
     parseExport: parseExport,
     entryKey: entryKey,
+    isPinned: isPinned,
+    pinnedEntries: pinnedEntries,
+    pinEntry: pinEntry,
+    unpinEntry: unpinEntry,
     mergeImport: mergeImport,
     topWords: topWords,
     filterEntries: filterEntries,
