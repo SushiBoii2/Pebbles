@@ -1,0 +1,432 @@
+/* Pebbles UI. Uses localStorage only. No network calls. */
+(function () {
+  'use strict';
+
+  const L = window.PebblesLogic;
+  const STORAGE_KEY = 'pebbles.v1.entries';
+
+  const $ = function (id) { return document.getElementById(id); };
+
+  const textInput = $('entry-text');
+  const sendBtn = $('send');
+  const notice = $('notice');
+  const beforeSection = $('before-section');
+  const beforeText = $('before-text');
+  const beforeMeta = $('before-meta');
+  const shuffleBtn = $('shuffle');
+  const daySection = $('day-section');
+  const dayList = $('day-list');
+  const searchInput = $('search');
+  const clearSearchBtn = $('clear-search');
+  const searchCount = $('search-count');
+  const emptyEl = $('empty');
+  const noResultsEl = $('no-results');
+  const threadEl = $('thread');
+  const wordsEl = $('words');
+  const wordsEmpty = $('words-empty');
+  const exportBtn = $('export');
+  const importBtn = $('import-btn');
+  const importInput = $('import');
+  const importNote = $('import-note');
+
+  let entries = [];
+  let confirmId = null;
+  let beforeEntry = null;
+  let focusAfterRender = null;
+
+  // ---- Storage ----
+
+  function loadEntries() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return { list: [], blocked: false };
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data)) return { list: [], blocked: false };
+      const list = data.filter(function (e) {
+        return e && typeof e.id === 'string' && typeof e.text === 'string' &&
+          typeof e.time === 'string' && !isNaN(Date.parse(e.time));
+      }).sort(function (a, b) { return Date.parse(a.time) - Date.parse(b.time); });
+      return { list: list, blocked: false };
+    } catch (err) {
+      return { list: [], blocked: true };
+    }
+  }
+
+  function saveEntries(next) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // ---- Notices ----
+
+  function setNotice(el, text, isError) {
+    el.textContent = text;
+    el.classList.toggle('is-error', !!isError);
+    clearTimeout(el._pebblesTimer);
+    if (text && !isError) {
+      el._pebblesTimer = setTimeout(function () {
+        if (el.textContent === text) el.textContent = '';
+      }, 3200);
+    }
+  }
+
+  // ---- Helpers ----
+
+  function makeButton(label, className, action, focusName) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = className;
+    b.textContent = label;
+    b.dataset.action = action;
+    if (focusName) b.dataset.focus = focusName;
+    return b;
+  }
+
+  function entryNode(entry) {
+    const wrap = document.createElement('article');
+    wrap.className = 'entry';
+    wrap.dataset.id = entry.id;
+
+    const text = document.createElement('p');
+    text.className = 'entry-text';
+    text.textContent = entry.text;
+    wrap.appendChild(text);
+
+    const foot = document.createElement('div');
+    foot.className = 'entry-foot';
+
+    const time = document.createElement('time');
+    time.className = 'meta';
+    time.dateTime = entry.time;
+    time.textContent = L.formatTime(entry.time);
+    foot.appendChild(time);
+
+    const actions = document.createElement('div');
+    actions.className = 'entry-actions';
+
+    if (confirmId === entry.id) {
+      wrap.classList.add('is-confirming');
+      const ask = document.createElement('span');
+      ask.className = 'confirm-text';
+      ask.textContent = 'Delete this?';
+      actions.appendChild(ask);
+      actions.appendChild(makeButton('Delete', 'btn small danger', 'confirm-delete', 'confirm-delete'));
+      actions.appendChild(makeButton('Cancel', 'btn small', 'confirm-cancel', 'confirm-cancel'));
+    } else {
+      actions.appendChild(makeButton('Copy', 'btn small', 'copy'));
+      actions.appendChild(makeButton('Delete', 'btn small', 'delete'));
+    }
+
+    foot.appendChild(actions);
+    wrap.appendChild(foot);
+    return wrap;
+  }
+
+  // ---- Rendering ----
+
+  function refreshBefore(excludeId) {
+    const now = new Date();
+    const stillInList = beforeEntry && entries.some(function (e) { return e.id === beforeEntry.id; }) &&
+      !L.isFromToday(beforeEntry, now);
+    if (!excludeId && stillInList) return;
+    const pick = L.pickFromBefore(entries, now, Math.random, excludeId || null);
+    if (pick) beforeEntry = pick;
+    else if (!stillInList) beforeEntry = null;
+  }
+
+  function renderBefore() {
+    refreshBefore(null);
+    if (!beforeEntry) {
+      beforeSection.hidden = true;
+      return;
+    }
+    const d = new Date(beforeEntry.time);
+    beforeSection.hidden = false;
+    beforeText.textContent = beforeEntry.text;
+    beforeMeta.textContent = L.formatDayHeading(d) + ' ' + d.getFullYear() + ' at ' + L.formatTime(d);
+  }
+
+  function renderOnThisDay() {
+    const now = new Date();
+    const list = L.onThisDay(entries, now);
+    if (!list.length) {
+      daySection.hidden = true;
+      return;
+    }
+    dayList.textContent = '';
+    list.forEach(function (entry) {
+      const item = document.createElement('div');
+      item.className = 'day-item';
+      const text = document.createElement('p');
+      text.className = 'day-item-text';
+      text.textContent = entry.text;
+      const meta = document.createElement('p');
+      meta.className = 'meta';
+      const d = new Date(entry.time);
+      meta.textContent = L.formatDayHeading(d) + ' ' + d.getFullYear() + ' at ' + L.formatTime(d);
+      item.appendChild(text);
+      item.appendChild(meta);
+      dayList.appendChild(item);
+    });
+    daySection.hidden = false;
+  }
+
+  function renderThread() {
+    const query = searchInput.value;
+    const filtered = L.filterEntries(entries, query);
+    const groups = L.groupByDay(filtered);
+
+    threadEl.textContent = '';
+    groups.forEach(function (group) {
+      const section = document.createElement('section');
+      section.className = 'day';
+      const h = document.createElement('h3');
+      h.className = 'day-heading';
+      h.textContent = group.heading;
+      section.appendChild(h);
+      group.entries.forEach(function (entry) {
+        section.appendChild(entryNode(entry));
+      });
+      threadEl.appendChild(section);
+    });
+
+    const hasQuery = query.trim().length > 0;
+    clearSearchBtn.hidden = !hasQuery;
+    emptyEl.hidden = entries.length > 0 || hasQuery;
+    noResultsEl.hidden = !(hasQuery && entries.length > 0 && filtered.length === 0);
+    if (hasQuery) {
+      searchCount.textContent = filtered.length + (filtered.length === 1 ? ' match' : ' matches');
+    } else {
+      searchCount.textContent = '';
+    }
+
+    if (focusAfterRender) {
+      const target = threadEl.querySelector('[data-focus="' + focusAfterRender + '"]');
+      focusAfterRender = null;
+      if (target) target.focus();
+    }
+  }
+
+  function renderWords() {
+    const list = L.topWords(entries, new Date(), 12);
+    wordsEl.textContent = '';
+    list.forEach(function (item) {
+      const li = document.createElement('li');
+      const word = document.createElement('span');
+      word.className = 'word';
+      word.textContent = item.word;
+      const count = document.createElement('span');
+      count.className = 'count';
+      count.textContent = item.count;
+      li.appendChild(word);
+      li.appendChild(count);
+      wordsEl.appendChild(li);
+    });
+    wordsEl.hidden = list.length === 0;
+    wordsEmpty.hidden = list.length > 0;
+  }
+
+  function renderAll() {
+    renderBefore();
+    renderOnThisDay();
+    renderThread();
+    renderWords();
+  }
+
+  // ---- Actions ----
+
+  function onSend() {
+    const clean = textInput.value.replace(/\r\n?/g, '\n').trim();
+    if (!clean) {
+      setNotice(notice, 'Write something first.');
+      textInput.focus();
+      return;
+    }
+    const entry = L.createEntry(clean, new Date());
+    const next = entries.concat(entry).sort(function (a, b) {
+      return Date.parse(a.time) - Date.parse(b.time);
+    });
+    if (!saveEntries(next)) {
+      setNotice(notice, 'Could not save. Browser storage is full or blocked. Your text is still in the box.', true);
+      return;
+    }
+    entries = next;
+    textInput.value = '';
+    confirmId = null;
+    setNotice(notice, 'kept');
+    renderAll();
+    textInput.focus();
+  }
+
+  function askDelete(id) {
+    confirmId = id;
+    focusAfterRender = 'confirm-delete';
+    renderThread();
+  }
+
+  function cancelDelete() {
+    const id = confirmId;
+    confirmId = null;
+    focusAfterRender = 'delete';
+    renderThread();
+    if (id) {
+      const back = threadEl.querySelector('.entry[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"] [data-action="delete"]');
+      if (back) back.focus();
+    }
+    focusAfterRender = null;
+  }
+
+  function doDelete(id) {
+    const next = entries.filter(function (e) { return e.id !== id; });
+    if (!saveEntries(next)) {
+      setNotice(notice, 'Could not save the change. Browser storage is full or blocked.', true);
+      return;
+    }
+    entries = next;
+    confirmId = null;
+    renderAll();
+    setNotice(notice, 'deleted');
+  }
+
+  function legacyCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  async function copyEntry(entry) {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(entry.text);
+      ok = true;
+    } catch (err) {
+      ok = legacyCopy(entry.text);
+    }
+    if (ok) setNotice(notice, 'copied');
+    else setNotice(notice, 'Could not copy. Select the text and copy it by hand.', true);
+  }
+
+  function onExport() {
+    const data = L.formatExport(entries);
+    const blob = new Blob([data], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'pebbles.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    const n = entries.length;
+    setNotice(notice, n ? 'Exported ' + n + (n === 1 ? ' entry.' : ' entries.') : 'Exported an empty file.');
+  }
+
+  async function onImportFile(file) {
+    let content = '';
+    try {
+      content = await file.text();
+    } catch (err) {
+      setNotice(importNote, 'Could not read that file.', true);
+      return;
+    }
+    const incoming = L.parseExport(content);
+    const result = L.mergeImport(entries, incoming);
+    if (result.added > 0) {
+      if (!saveEntries(result.entries)) {
+        setNotice(importNote, 'Could not save imported entries. Browser storage is full or blocked.', true);
+        return;
+      }
+      entries = result.entries;
+      confirmId = null;
+      renderAll();
+    }
+    setNotice(importNote, 'Added ' + result.added + '. Skipped ' + result.skipped + '.');
+  }
+
+  // ---- Events ----
+
+  sendBtn.addEventListener('click', onSend);
+
+  textInput.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      onSend();
+    }
+  });
+
+  shuffleBtn.addEventListener('click', function () {
+    if (!beforeEntry) return;
+    refreshBefore(beforeEntry.id);
+    if (beforeEntry) {
+      const d = new Date(beforeEntry.time);
+      beforeText.textContent = beforeEntry.text;
+      beforeMeta.textContent = L.formatDayHeading(d) + ' ' + d.getFullYear() + ' at ' + L.formatTime(d);
+    }
+  });
+
+  searchInput.addEventListener('input', function () {
+    confirmId = null;
+    renderThread();
+  });
+
+  clearSearchBtn.addEventListener('click', function () {
+    searchInput.value = '';
+    confirmId = null;
+    renderThread();
+    searchInput.focus();
+  });
+
+  threadEl.addEventListener('click', function (e) {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const wrap = btn.closest('.entry');
+    if (!wrap) return;
+    const id = wrap.dataset.id;
+    const entry = entries.find(function (en) { return en.id === id; });
+    if (!entry) return;
+    const action = btn.dataset.action;
+    if (action === 'copy') copyEntry(entry);
+    else if (action === 'delete') askDelete(id);
+    else if (action === 'confirm-delete') doDelete(id);
+    else if (action === 'confirm-cancel') cancelDelete();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && confirmId !== null) {
+      e.preventDefault();
+      cancelDelete();
+    }
+  });
+
+  exportBtn.addEventListener('click', onExport);
+
+  importBtn.addEventListener('click', function () { importInput.click(); });
+
+  importInput.addEventListener('change', function () {
+    const file = importInput.files && importInput.files[0];
+    importInput.value = '';
+    if (file) onImportFile(file);
+  });
+
+  // ---- Start ----
+
+  const loaded = loadEntries();
+  entries = loaded.list;
+  renderAll();
+  if (loaded.blocked) {
+    setNotice(notice, 'Browser storage is blocked. Pebbles cannot keep entries in this browser. Your text stays in the box.', true);
+  }
+})();
