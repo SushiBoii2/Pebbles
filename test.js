@@ -689,6 +689,76 @@ test('day summary and filter line use plain English', function () {
   assert.strictEqual(L.dayFilterLabel('2024-12-19', now), 'showing Thu 19 Dec 2024');
 });
 
+// ---- Edit an entry ----
+
+test('editEntry changes only the text and keeps date, pin and place', function () {
+  const entries = [
+    entry('a', 'first', at(2026, 12, 18, 8, 0)),
+    L.pinEntry([entry('b', 'second', at(2026, 12, 19, 10, 12))], 'b', at(2026, 12, 19, 9, 0))[0],
+    entry('c', 'third', at(2026, 12, 20, 7, 45))
+  ];
+  const result = L.editEntry(entries, 'b', 'second, fixed');
+  assert.strictEqual(result.changed, true);
+  assert.deepStrictEqual(result.entries.map(function (e) { return e.id; }), ['a', 'b', 'c']);
+  assert.deepStrictEqual(result.entries.map(function (e) { return e.text; }), ['first', 'second, fixed', 'third']);
+  // Same date and time.
+  assert.strictEqual(result.entries[1].time, entries[1].time);
+  // Same pin.
+  assert.strictEqual(result.entries[1].pinnedAt, entries[1].pinnedAt);
+  assert.strictEqual(L.isPinned(result.entries[1]), true);
+  assert.deepStrictEqual(result.entries.map(function (e) { return e.time; }), entries.map(function (e) { return e.time; }));
+  // The original list is not touched.
+  assert.strictEqual(entries[1].text, 'second');
+});
+
+test('editEntry trims text like a new entry and rejects empty text', function () {
+  const entries = [
+    entry('a', 'one', at(2026, 12, 18, 8, 0)),
+    entry('b', 'two', at(2026, 12, 19, 10, 0))
+  ];
+  const lined = L.editEntry(entries, 'a', '  hi\r\nthere  ');
+  assert.strictEqual(lined.changed, true);
+  assert.strictEqual(lined.entries[0].text, 'hi\nthere');
+
+  ['', '   ', '\n\t  '].forEach(function (blank) {
+    const r = L.editEntry(entries, 'a', blank);
+    assert.strictEqual(r.changed, false, 'empty text must not save: ' + JSON.stringify(blank));
+    assert.deepStrictEqual(r.entries, entries);
+  });
+
+  // Same words: nothing changed.
+  const same = L.editEntry(entries, 'a', '  one  ');
+  assert.strictEqual(same.changed, false);
+  assert.deepStrictEqual(same.entries, entries);
+});
+
+test('editEntry with an unknown id leaves the list unchanged', function () {
+  const entries = [
+    entry('a', 'one', at(2026, 12, 18, 8, 0)),
+    entry('b', 'two', at(2026, 12, 19, 10, 0))
+  ];
+  const result = L.editEntry(entries, 'missing', 'new words');
+  assert.strictEqual(result.changed, false);
+  assert.deepStrictEqual(result.entries, entries);
+  assert.strictEqual(result.entries[0].text, 'one');
+  assert.strictEqual(result.entries[1].text, 'two');
+});
+
+test('export after an edit shows the new words', function () {
+  const entries = [
+    entry('a', 'before words', at(2026, 12, 18, 8, 0)),
+    entry('b', 'other words', at(2026, 12, 19, 10, 15))
+  ];
+  const edited = L.editEntry(entries, 'a', '  after\nwords  ');
+  const text = L.formatExport(edited.entries);
+  assert.strictEqual(text, '2026-12-18T08:00 | after\\nwords\n2026-12-19T10:15 | other words\n');
+  assert.ok(text.indexOf('before words') === -1);
+  // A pinned entry stays pinned in the export after an edit.
+  let pinned = L.pinEntry(entries, 'b', at(2026, 12, 19, 9, 0));
+  pinned = L.editEntry(pinned, 'b', 'new pinned words').entries;
+  assert.ok(L.formatExport(pinned).indexOf('* 2026-12-19T10:15 | new pinned words') !== -1);
+});
+
 // ---- Summary ----
 
 console.log('');
