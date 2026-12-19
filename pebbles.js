@@ -86,10 +86,36 @@
     return b;
   }
 
-  function entryNode(entry) {
+  function formatWhen(entry) {
+    const d = new Date(entry.time);
+    const year = d.getFullYear() === new Date().getFullYear() ? '' : ' ' + d.getFullYear();
+    return L.formatDayHeading(d) + year + ' at ' + L.formatTime(d);
+  }
+
+  function makePinDot() {
+    const dot = document.createElement('span');
+    dot.className = 'pin-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    return dot;
+  }
+
+  function makePinMark() {
+    const mark = document.createElement('span');
+    mark.className = 'pin-mark';
+    mark.appendChild(makePinDot());
+    const label = document.createElement('span');
+    label.className = 'sr-only';
+    label.textContent = 'Pinned';
+    mark.appendChild(label);
+    return mark;
+  }
+
+  function entryNode(entry, showDate) {
     const wrap = document.createElement('article');
     wrap.className = 'entry';
     wrap.dataset.id = entry.id;
+    const pinned = L.isPinned(entry);
+    if (pinned) wrap.classList.add('is-pinned');
 
     const text = document.createElement('p');
     text.className = 'entry-text';
@@ -99,11 +125,15 @@
     const foot = document.createElement('div');
     foot.className = 'entry-foot';
 
+    const meta = document.createElement('div');
+    meta.className = 'entry-meta';
+    if (pinned) meta.appendChild(makePinMark());
     const time = document.createElement('time');
     time.className = 'meta';
     time.dateTime = entry.time;
-    time.textContent = L.formatTime(entry.time);
-    foot.appendChild(time);
+    time.textContent = showDate ? formatWhen(entry) : L.formatTime(entry.time);
+    meta.appendChild(time);
+    foot.appendChild(meta);
 
     const actions = document.createElement('div');
     actions.className = 'entry-actions';
@@ -118,6 +148,7 @@
       actions.appendChild(makeButton('Cancel', 'btn small', 'confirm-cancel', 'confirm-cancel'));
     } else {
       actions.appendChild(makeButton('Copy', 'btn small', 'copy'));
+      actions.appendChild(makeButton(pinned ? 'Unpin' : 'Pin', 'btn small', pinned ? 'unpin' : 'pin'));
       actions.appendChild(makeButton('Delete', 'btn small', 'delete'));
     }
 
@@ -177,10 +208,31 @@
 
   function renderThread() {
     const query = searchInput.value;
+    const hasQuery = query.trim().length > 0;
     const filtered = L.filterEntries(entries, query);
     const groups = L.groupByDay(filtered);
 
     threadEl.textContent = '';
+
+    // Pinned entries sit above the day groups, oldest pin first.
+    // The section hides while a search is active.
+    if (!hasQuery) {
+      const pinned = L.pinnedEntries(entries);
+      if (pinned.length) {
+        const section = document.createElement('section');
+        section.className = 'day pinned-group';
+        const h = document.createElement('h3');
+        h.className = 'day-heading pinned-heading';
+        h.appendChild(makePinDot());
+        h.appendChild(document.createTextNode('Pinned'));
+        section.appendChild(h);
+        pinned.forEach(function (entry) {
+          section.appendChild(entryNode(entry, true));
+        });
+        threadEl.appendChild(section);
+      }
+    }
+
     groups.forEach(function (group) {
       const section = document.createElement('section');
       section.className = 'day';
@@ -194,7 +246,6 @@
       threadEl.appendChild(section);
     });
 
-    const hasQuery = query.trim().length > 0;
     clearSearchBtn.hidden = !hasQuery;
     emptyEl.hidden = entries.length > 0 || hasQuery;
     noResultsEl.hidden = !(hasQuery && entries.length > 0 && filtered.length === 0);
@@ -260,6 +311,19 @@
     setNotice(notice, 'kept');
     renderAll();
     textInput.focus();
+  }
+
+  function setPin(id, pin) {
+    const next = pin ? L.pinEntry(entries, id, new Date()) : L.unpinEntry(entries, id);
+    if (!saveEntries(next)) {
+      setNotice(notice, 'Could not save the change. Browser storage is full or blocked.', true);
+      return;
+    }
+    entries = next;
+    confirmId = null;
+    focusAfterRender = pin ? 'unpin' : 'pin';
+    renderAll();
+    setNotice(notice, pin ? 'pinned' : 'unpinned');
   }
 
   function askDelete(id) {
@@ -399,6 +463,8 @@
     if (!entry) return;
     const action = btn.dataset.action;
     if (action === 'copy') copyEntry(entry);
+    else if (action === 'pin') setPin(id, true);
+    else if (action === 'unpin') setPin(id, false);
     else if (action === 'delete') askDelete(id);
     else if (action === 'confirm-delete') doDelete(id);
     else if (action === 'confirm-cancel') cancelDelete();
