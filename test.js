@@ -500,6 +500,79 @@ test('app files have no external URLs', function () {
   });
 });
 
+// ---- Backups: dated file name, last backup line, gentle nudge ----
+
+test('export file name uses the local date', function () {
+  assert.strictEqual(L.exportFileName(at(2026, 12, 20, 23, 59)), 'pebbles-2026-12-20.txt');
+  assert.strictEqual(L.exportFileName(at(2027, 1, 5, 0, 0)), 'pebbles-2027-01-05.txt');
+  assert.strictEqual(L.exportFileName(at(2026, 3, 9, 12, 0)), 'pebbles-2026-03-09.txt');
+  assert.strictEqual(L.exportFileName(at(2026, 12, 20, 8, 0).toISOString()), 'pebbles-2026-12-20.txt');
+});
+
+test('last backup line says today, yesterday and days ago', function () {
+  const now = at(2026, 12, 20, 12, 0);
+  assert.deepStrictEqual(L.backupLines({ at: at(2026, 12, 20, 8, 0).toISOString(), count: 3 }, 3, now), { line: 'Last backup: today', nudge: '' });
+  assert.deepStrictEqual(L.backupLines({ at: at(2026, 12, 19, 23, 0).toISOString(), count: 3 }, 3, now), { line: 'Last backup: yesterday', nudge: '' });
+  assert.deepStrictEqual(L.backupLines({ at: at(2026, 12, 17, 9, 0).toISOString(), count: 3 }, 3, now), { line: 'Last backup: 3 days ago', nudge: '' });
+});
+
+test('no backup record shows no backup yet', function () {
+  const now = at(2026, 12, 20, 12, 0);
+  assert.deepStrictEqual(L.backupLines(null, 0, now), { line: 'No backup yet', nudge: '' });
+  assert.deepStrictEqual(L.backupLines(null, 2, now), { line: 'No backup yet', nudge: 'It is a good day to save a copy.' });
+  assert.deepStrictEqual(L.backupLines({}, 2, now), { line: 'No backup yet', nudge: 'It is a good day to save a copy.' });
+  assert.deepStrictEqual(L.backupLines({ at: 'not a date', count: 1 }, 2, now), { line: 'No backup yet', nudge: 'It is a good day to save a copy.' });
+  // No entries means no nudge, even with an old backup.
+  assert.deepStrictEqual(L.backupLines({ at: at(2026, 11, 1, 9, 0).toISOString(), count: 0 }, 0, now), { line: 'Last backup: 49 days ago', nudge: '' });
+});
+
+test('nudge starts at exactly 30 days, not at 29', function () {
+  const now = at(2026, 12, 20, 12, 0);
+  const day29 = L.backupLines({ at: at(2026, 11, 21, 12, 0).toISOString(), count: 1 }, 1, now);
+  assert.deepStrictEqual(day29, { line: 'Last backup: 29 days ago', nudge: '' });
+  const day30 = L.backupLines({ at: at(2026, 11, 20, 12, 0).toISOString(), count: 1 }, 1, now);
+  assert.deepStrictEqual(day30, { line: 'Last backup: 30 days ago', nudge: 'It is a good day to save a copy.' });
+  // Same calendar day counts as today, even across midnight hours.
+  const sameDay = L.backupLines({ at: at(2026, 12, 20, 0, 5).toISOString(), count: 1 }, 1, at(2026, 12, 20, 23, 55));
+  assert.deepStrictEqual(sameDay, { line: 'Last backup: today', nudge: '' });
+});
+
+test('nudge is gone right after an export', function () {
+  const now = at(2026, 12, 20, 12, 0);
+  const old = { at: at(2026, 10, 1, 9, 0).toISOString(), count: 2 };
+  const before = L.backupLines(old, 2, now);
+  assert.strictEqual(before.line, 'Last backup: 80 days ago');
+  assert.strictEqual(before.nudge, 'It is a good day to save a copy.');
+  const after = L.backupLines({ at: now.toISOString(), count: 2 }, 2, now);
+  assert.deepStrictEqual(after, { line: 'Last backup: today', nudge: '' });
+});
+
+test('old saved data without a backup record still loads', function () {
+  const oldRaw = JSON.stringify([
+    entry('b', 'second old entry', at(2026, 12, 19, 10, 0)),
+    entry('a', 'first old entry', at(2026, 12, 18, 9, 0))
+  ]);
+  const oldData = L.parseStored(oldRaw);
+  assert.strictEqual(oldData.blocked, false);
+  assert.deepStrictEqual(oldData.entries.map(function (e) { return e.text; }), ['first old entry', 'second old entry']);
+  assert.strictEqual(oldData.lastExport, null);
+  assert.strictEqual(L.backupLines(oldData.lastExport, oldData.entries.length, at(2026, 12, 20, 12, 0)).line, 'No backup yet');
+
+  // New shape with no lastExport value.
+  const noRecord = L.parseStored(JSON.stringify({ entries: [entry('x', 'kept', at(2026, 12, 19, 9, 0))] }));
+  assert.strictEqual(noRecord.entries.length, 1);
+  assert.strictEqual(noRecord.lastExport, null);
+
+  // Round trip keeps entries and the backup record.
+  const savedAt = at(2026, 12, 20, 11, 0);
+  const again = L.parseStored(L.formatStored(oldData.entries, { at: savedAt, count: 2 }));
+  assert.strictEqual(again.entries.length, 2);
+  assert.deepStrictEqual(again.lastExport, { at: savedAt.toISOString(), count: 2 });
+
+  assert.strictEqual(L.parseStored('{oops').blocked, true);
+  assert.strictEqual(L.parseStored(null).blocked, false);
+});
+
 // ---- Summary ----
 
 console.log('');
