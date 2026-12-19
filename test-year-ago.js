@@ -1,10 +1,10 @@
-/* Pebbles tests for "A year ago today". Run with: node test.js */
+/* Pebbles tests for "A year ago today". Run with: node test-year-ago.js */
 'use strict';
 
 const assert = require('assert');
 const L = require('./logic.js');
 
-module.exports = function (h) {
+function run(h) {
   const test = h.test;
   const at = h.at;
   const entry = h.entry;
@@ -105,4 +105,30 @@ module.exports = function (h) {
     const noLeap = [entry('x', 'feb 28', at(2024, 2, 28, 8, 0))];
     assert.deepStrictEqual(L.yearAgoEntries(noLeap, at(2028, 2, 29, 12, 0)), { year: null, entries: [] });
   });
-};
+}
+
+module.exports = run;
+
+// Run on its own with: node test-year-ago.js
+if (require.main === module) {
+  let passed = 0;
+  let failed = 0;
+  run({
+    at: function (year, month, day, hour, minute) { return new Date(year, month - 1, day, hour, minute, 0, 0); },
+    entry: function (id, text, date) { return { id: id, text: text, time: date.toISOString() }; },
+    test: function (name, fn) {
+      try {
+        fn();
+        passed++;
+        console.log('ok   ' + name);
+      } catch (err) {
+        failed++;
+        console.log('FAIL ' + name);
+        console.log('     ' + (err && err.message ? err.message : err));
+      }
+    }
+  });
+  console.log('');
+  console.log(passed + ' passed, ' + failed + ' failed');
+  if (failed > 0) process.exit(1);
+}
