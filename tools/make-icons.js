@@ -119,7 +119,7 @@ const ic = [
   {
     file: 'icon-512.png',
     size: 512,
-    pebble: makePebble(0.50, 0.51, 0.29, 0.22, -16)
+    pebble: makePebble(0.50, 0.51, 0.29, 0.22, -18)
   },
   {
     file: 'icon-maskable-512.png',
