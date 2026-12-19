@@ -12,6 +12,7 @@
   const DAY_MS = 24 * 60 * 60 * 1000;
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
   // Common words that are skipped in the word list.
   const STOP_WORDS = new Set([
@@ -84,6 +85,43 @@
   function formatStamp(value) {
     const d = value instanceof Date ? value : new Date(toMs(value));
     return dayKey(d) + 'T' + formatTime(d);
+  }
+
+  // Local month key, like "2026-12".
+  function monthKey(value) {
+    const d = value instanceof Date ? value : new Date(toMs(value));
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+
+  // Readable month label for a month key, like "December 2026".
+  function monthLabel(key) {
+    const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(key));
+    if (!m) return '';
+    return MONTHS_FULL[Number(m[2]) - 1] + ' ' + m[1];
+  }
+
+  // Months that have at least one entry, newest first, each with a readable label.
+  function monthsWithEntries(entries) {
+    const seen = new Set();
+    const keys = [];
+    for (let i = 0; i < entries.length; i++) {
+      const t = toMs(entries[i].time);
+      if (isNaN(t)) continue;
+      const key = monthKey(new Date(t));
+      if (seen.has(key)) continue;
+      seen.add(key);
+      keys.push(key);
+    }
+    keys.sort(function (a, b) { return a < b ? 1 : a > b ? -1 : 0; });
+    return keys.map(function (key) { return { key: key, label: monthLabel(key) }; });
+  }
+
+  // One month's entries in date order, oldest first. Pins stay on the entries.
+  function entriesForMonth(entries, key) {
+    return entries.filter(function (entry) {
+      const t = toMs(entry.time);
+      return !isNaN(t) && monthKey(new Date(t)) === key;
+    }).sort(byTime);
   }
 
   // Export entries as plain text, oldest first: "YYYY-MM-DDTHH:MM | text".
@@ -330,6 +368,10 @@
     formatDayHeading: formatDayHeading,
     formatTime: formatTime,
     formatStamp: formatStamp,
+    monthKey: monthKey,
+    monthLabel: monthLabel,
+    monthsWithEntries: monthsWithEntries,
+    entriesForMonth: entriesForMonth,
     formatExport: formatExport,
     parseExport: parseExport,
     entryKey: entryKey,
