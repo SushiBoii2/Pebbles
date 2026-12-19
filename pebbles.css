@@ -1,0 +1,214 @@
+/* Pebbles. Monochrome, dark, quiet. Purple only for focus, selection and the cursor. */
+:root {
+  --bg: #0F0F10;
+  --panel: #191A1B;
+  --line: #222325;
+  --line-2: #2E2F32;
+  --text: #EDEDEF;
+  --dim: #9A9C9F;
+  --purple: #4A2B6B;
+  --accent: #A585CB;
+  --radius: 10px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html { color-scheme: dark; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+::selection { background: var(--purple); color: var(--text); }
+
+h1, h2, h3, p, ul { margin: 0; }
+
+h1 { font-size: 1.5rem; font-weight: 650; letter-spacing: 0.01em; }
+h2 { font-size: 0.95rem; font-weight: 600; letter-spacing: 0.02em; }
+
+button, input, textarea { font: inherit; color: inherit; }
+
+input, textarea { caret-color: var(--accent); }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+[hidden] { display: none !important; }
+
+.page {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 28px 16px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.top { padding: 0 2px 4px; }
+.tagline { color: var(--dim); font-size: 0.9rem; margin-top: 2px; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
+.meta { color: var(--dim); font-size: 0.8rem; }
+.hint { color: var(--dim); font-size: 0.78rem; }
+.empty { color: var(--dim); font-size: 0.9rem; padding: 6px 0 2px; }
+
+/* Buttons */
+.btn {
+  appearance: none;
+  background: var(--line-2);
+  color: var(--text);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  padding: 8px 14px;
+  min-height: 38px;
+  font-size: 0.88rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover { background: #3A3B3F; border-color: #3A3B3F; }
+.btn:active { background: var(--line); }
+.btn.small { padding: 4px 10px; min-height: 30px; font-size: 0.78rem; border-radius: 6px; background: transparent; border-color: var(--line-2); color: var(--dim); }
+.btn.small:hover { color: var(--text); background: var(--line); border-color: var(--line-2); }
+.btn.small.danger { color: var(--text); }
+
+/* Write box */
+.write { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.write textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 84px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+.write textarea::placeholder,
+.search-row input::placeholder { color: var(--dim); opacity: 1; }
+.write textarea:focus,
+.search-row input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.write-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+.notice { color: var(--dim); font-size: 0.82rem; min-height: 1.2em; padding: 0 2px; }
+.notice.is-error { color: var(--text); background: var(--line); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; }
+
+/* From before + On this day */
+.card { display: flex; flex-direction: column; gap: 8px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.card-text { font-size: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.day-list { display: flex; flex-direction: column; gap: 10px; }
+.day-item { border-left: 2px solid var(--line-2); padding-left: 10px; }
+.day-item-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Thread */
+.thread-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.search-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.search-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 38px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.92rem;
+}
+.thread { display: flex; flex-direction: column; gap: 18px; margin-top: 14px; }
+.thread:empty { margin-top: 0; }
+.day { display: flex; flex-direction: column; gap: 8px; }
+.day-heading {
+  color: var(--dim);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0 2px;
+}
+.entry {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.entry.is-confirming { border-color: var(--line-2); }
+.entry-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.entry-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.entry-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.confirm-text { color: var(--dim); font-size: 0.78rem; margin-right: 2px; }
+
+/* Words */
+.words {
+  list-style: none;
+  padding: 0;
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 20px;
+}
+.words:empty { display: none; }
+.words li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.92rem;
+}
+.words .count { color: var(--dim); font-variant-numeric: tabular-nums; }
+
+/* Backup */
+.backup-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+
+.foot { color: var(--dim); font-size: 0.78rem; text-align: center; padding-top: 6px; }
+
+@media (min-width: 560px) {
+  .page { padding-top: 40px; gap: 16px; }
+  h1 { font-size: 1.7rem; }
+  .words { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (pointer: coarse) {
+  .btn { min-height: 44px; }
+  .btn.small { min-height: 38px; }
+}

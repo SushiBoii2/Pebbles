@@ -1,0 +1,289 @@
+/* Pebbles pure logic. No DOM, no storage, no network. Works in the browser and in Node. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  } else {
+    root.PebblesLogic = api;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  // Common words that are skipped in the word list.
+  const STOP_WORDS = new Set([
+    'the', 'and', 'was', 'that', 'this', 'with', 'for', 'you', 'have', 'just', 'from',
+    'but', 'not', 'are', 'were', 'had', 'has', 'her', 'his', 'him', 'she', 'they',
+    'them', 'then', 'than', 'been', 'being', 'will', 'would', 'could', 'should', 'can',
+    'did', 'does', 'done', 'all', 'any', 'some', 'into', 'onto', 'out', 'off', 'over',
+    'under', 'about', 'there', 'here', 'when', 'what', 'which', 'who', 'how', 'why',
+    'its', 'your', 'our', 'their', 'my', 'me', 'we', 'us', 'he', 'am', 'is', 'be',
+    'at', 'on', 'in', 'to', 'of', 'as', 'by', 'or', 'if', 'so', 'no', 'up', 'do',
+    'too', 'very', 'also', 'more', 'most', 'much', 'many', 'only', 'other', 'another',
+    'after', 'before', 'because', 'while', 'where', 'both', 'each', 'few', 'own',
+    'same', 'such', 'nor', 'don', 'doesn', 'didn', 'isn', 'wasn', 'aren', 'weren',
+    'couldn', 'wouldn', 'shouldn', 'haven', 'hasn', 'hadn', 'won'
+  ]);
+
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function toMs(value) {
+    if (value instanceof Date) return value.getTime();
+    return Date.parse(value);
+  }
+
+  function makeId() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return 'e-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function byTime(a, b) {
+    const diff = toMs(a.time) - toMs(b.time);
+    if (diff !== 0) return diff;
+    return String(a.id).localeCompare(String(b.id));
+  }
+
+  // Make a new entry. Text is trimmed at the ends. Inner newlines stay.
+  function createEntry(text, now, id) {
+    const when = now === undefined ? new Date() : now;
+    const clean = String(text).replace(/\r\n?/g, '\n').trim();
+    return {
+      id: id || makeId(),
+      text: clean,
+      time: new Date(toMs(when)).toISOString()
+    };
+  }
+
+  // Local day key, like "2026-12-20".
+  function dayKey(value) {
+    const d = value instanceof Date ? value : new Date(toMs(value));
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  // Day heading, like "Sat 20 Dec".
+  function formatDayHeading(value) {
+    const d = value instanceof Date ? value : new Date(toMs(value));
+    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
+  }
+
+  // Local time, like "09:05".
+  function formatTime(value) {
+    const d = value instanceof Date ? value : new Date(toMs(value));
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  // Local stamp for export, like "2026-12-20T09:05".
+  function formatStamp(value) {
+    const d = value instanceof Date ? value : new Date(toMs(value));
+    return dayKey(d) + 'T' + formatTime(d);
+  }
+
+  // Export entries as plain text: one line per entry, "YYYY-MM-DDTHH:MM | text".
+  // Newlines inside the text are written as "\n".
+  function formatExport(entries) {
+    const lines = entries.slice().sort(byTime).map(function (entry) {
+      const text = String(entry.text)
+        .replace(/\r\n?/g, '\n')
+        .replace(/\n/g, '\\n');
+      return formatStamp(entry.time) + ' | ' + text;
+    });
+    return lines.length ? lines.join('\n') + '\n' : '';
+  }
+
+  // Read an exported file back into entries. Bad lines are skipped.
+  function parseExport(content) {
+    const out = [];
+    const lines = String(content == null ? '' : content).replace(/^\uFEFF/, '').split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}) \| (.*)$/.exec(lines[i]);
+      if (!m) continue;
+      const year = Number(m[1]);
+      const month = Number(m[2]);
+      const day = Number(m[3]);
+      const hour = Number(m[4]);
+      const minute = Number(m[5]);
+      const date = new Date(year, month - 1, day, hour, minute, 0, 0);
+      if (
+        date.getFullYear() !== year || date.getMonth() !== month - 1 ||
+        date.getDate() !== day || date.getHours() !== hour || date.getMinutes() !== minute
+      ) {
+        continue;
+      }
+      const text = m[6].replace(/\\n/g, '\n');
+      if (!text.trim()) continue;
+      out.push({ id: makeId(), text: text, time: date.toISOString() });
+    }
+    return out;
+  }
+
+  // Two entries count as the same when the minute and the text are equal.
+  // Export keeps minutes only, so this also catches an export re-imported into the same list.
+  function entryKey(entry) {
+    return Math.floor(toMs(entry.time) / 60000) + '\u0000' + entry.text;
+  }
+
+  // Add only entries that are not already there. Same id, or same time and text, means a duplicate.
+  function mergeImport(existing, incoming) {
+    const ids = new Set();
+    const keys = new Set();
+    const merged = [];
+    for (let i = 0; i < existing.length; i++) {
+      merged.push(existing[i]);
+      ids.add(existing[i].id);
+      keys.add(entryKey(existing[i]));
+    }
+    let added = 0;
+    let skipped = 0;
+    for (let i = 0; i < incoming.length; i++) {
+      const item = incoming[i];
+      if (!item || typeof item.text !== 'string' || !item.text.trim() || isNaN(toMs(item.time))) {
+        skipped++;
+        continue;
+      }
+      const entry = { id: item.id || makeId(), text: item.text, time: new Date(toMs(item.time)).toISOString() };
+      const key = entryKey(entry);
+      if (ids.has(entry.id) || keys.has(key)) {
+        skipped++;
+        continue;
+      }
+      ids.add(entry.id);
+      keys.add(key);
+      merged.push(entry);
+      added++;
+    }
+    merged.sort(byTime);
+    return { entries: merged, added: added, skipped: skipped };
+  }
+
+  // Count words of 3 or more letters across the last 30 days.
+  // Skips common words. Returns the top `limit` as [{ word, count }].
+  function topWords(entries, now, limit) {
+    const nowMs = toMs(now === undefined ? new Date() : now);
+    const fromMs = nowMs - 30 * DAY_MS;
+    const max = limit === undefined ? 12 : limit;
+    const counts = new Map();
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const t = toMs(entry.time);
+      if (!(t >= fromMs && t <= nowMs)) continue;
+      const text = String(entry.text).normalize('NFC').toLowerCase();
+      const words = text.match(/\p{L}+/gu) || [];
+      for (let j = 0; j < words.length; j++) {
+        const word = words[j];
+        if (word.length < 3 || STOP_WORDS.has(word)) continue;
+        counts.set(word, (counts.get(word) || 0) + 1);
+      }
+    }
+    const list = [];
+    counts.forEach(function (count, word) {
+      list.push({ word: word, count: count });
+    });
+    list.sort(function (a, b) {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.word < b.word ? -1 : a.word > b.word ? 1 : 0;
+    });
+    return list.slice(0, max);
+  }
+
+  // Case-insensitive text search. Empty query returns all entries.
+  function filterEntries(entries, query) {
+    const q = String(query == null ? '' : query).trim().toLowerCase();
+    if (!q) return entries.slice();
+    return entries.filter(function (entry) {
+      return String(entry.text).toLowerCase().includes(q);
+    });
+  }
+
+  // Group entries under day headings, oldest first.
+  function groupByDay(entries) {
+    const sorted = entries.slice().sort(byTime);
+    const groups = [];
+    let current = null;
+    for (let i = 0; i < sorted.length; i++) {
+      const entry = sorted[i];
+      const date = new Date(toMs(entry.time));
+      const key = dayKey(date);
+      if (!current || current.key !== key) {
+        current = { key: key, heading: formatDayHeading(date), date: date.toISOString(), entries: [] };
+        groups.push(current);
+      }
+      current.entries.push(entry);
+    }
+    return groups;
+  }
+
+  // Entries from the same date in earlier years, oldest first.
+  function onThisDay(entries, now) {
+    const n = now instanceof Date ? now : new Date(toMs(now));
+    const month = n.getMonth();
+    const date = n.getDate();
+    const year = n.getFullYear();
+    return entries.filter(function (entry) {
+      const d = new Date(toMs(entry.time));
+      return d.getMonth() === month && d.getDate() === date && d.getFullYear() < year;
+    }).sort(byTime);
+  }
+
+  function isFromToday(entry, now) {
+    return dayKey(entry.time) === dayKey(now instanceof Date ? now : new Date(toMs(now)));
+  }
+
+  // Pick one entry that is not from today. Older entries get more weight.
+  // `excludeId` avoids showing the same entry twice. Returns null when there is none.
+  function pickFromBefore(entries, now, rng, excludeId) {
+    const random = rng || Math.random;
+    const n = now instanceof Date ? now : new Date(toMs(now));
+    const todayStart = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+    let pool = entries.filter(function (entry) {
+      return !isFromToday(entry, n);
+    });
+    if (excludeId) {
+      const others = pool.filter(function (entry) { return entry.id !== excludeId; });
+      if (others.length) pool = others;
+    }
+    if (!pool.length) return null;
+    let total = 0;
+    const weights = pool.map(function (entry) {
+      const d = new Date(toMs(entry.time));
+      const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const ageDays = Math.max(0, Math.round((todayStart - dayStart) / DAY_MS));
+      const weight = 1 + ageDays;
+      total += weight;
+      return weight;
+    });
+    let roll = random() * total;
+    for (let i = 0; i < pool.length; i++) {
+      roll -= weights[i];
+      if (roll < 0) return pool[i];
+    }
+    return pool[pool.length - 1];
+  }
+
+  return {
+    DAY_MS: DAY_MS,
+    STOP_WORDS: STOP_WORDS,
+    makeId: makeId,
+    createEntry: createEntry,
+    dayKey: dayKey,
+    formatDayHeading: formatDayHeading,
+    formatTime: formatTime,
+    formatStamp: formatStamp,
+    formatExport: formatExport,
+    parseExport: parseExport,
+    entryKey: entryKey,
+    mergeImport: mergeImport,
+    topWords: topWords,
+    filterEntries: filterEntries,
+    groupByDay: groupByDay,
+    onThisDay: onThisDay,
+    isFromToday: isFromToday,
+    pickFromBefore: pickFromBefore
+  };
+});
