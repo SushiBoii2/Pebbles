@@ -19,8 +19,8 @@ To run it from your computer, open `index.html` in a browser. No build step and 
 - Write box: type a small thing and press **Send** or **Ctrl + Enter**. The box clears and a small "kept" note shows.
 - Thread: all entries, oldest first, under day headings like "Sat 20 Dec". Each entry has **Copy**, **Pin** and **Delete**. Delete asks first. Press **Esc** to cancel.
 - Pins: press **Pin** to pin an entry. Pinned entries show a small clay dot and sit at the top under **Pinned**, oldest pin first, with their date and time. Press **Unpin** to unpin. Pinned entries stay in their day group too. The **Pinned** list hides while you search.
-- From before: one old entry, not from today. Older entries show up more often. **Shuffle** picks another.
-- On this day: entries from the same date in earlier years. It shows only when some exist.
+- On this day: entries from the same date in earlier years, newest year first, up to 5. A dim "and N more" line says when there are more. It shows only when some exist.
+- From before: one old entry, not from today and not one shown in **On this day**. Older entries show up more often. **Shuffle** picks another.
 - Words: the top 12 words from the last 30 days. Small and common words are skipped. Press a word to search for it; press the same word again to clear the search.
 - Search: filters the thread by text. It ignores case and shows how many entries match.
 - Export and Import: keep a backup and restore it on another browser.
@@ -65,7 +65,7 @@ A service worker (`sw.js`) keeps the app shell in a local cache so the page open
 node test.js
 ```
 
-No dependencies. `node test.js` runs all the test files. You can also run each one alone: `node test-year-ago.js` and `node test-words.js`. The tests cover export and import, pins, the word count, word search, search, day grouping, print months, the year view, the year-ago card, the manifest and the app shell files.
+No dependencies. `node test.js` runs all the test files. You can also run each one alone: `node test-on-this-day.js` and `node test-words.js`. The tests cover export and import, pins, the word count, word search, search, day grouping, print months, the year view, the On this day card, the manifest and the app shell files.
 
 ## Files
 
@@ -78,7 +78,7 @@ No dependencies. `node test.js` runs all the test files. You can also run each o
 - `icons/`: app icons (made by `tools/make-icons.js`)
 - `tools/make-icons.js`: icon generator, Node built-ins only (`node tools/make-icons.js`)
 - `test.js`: Node tests, runs every test file
-- `test-year-ago.js`: tests for the year-ago card
+- `test-on-this-day.js`: tests for the On this day card and the From before exclusion
 - `test-words.js`: tests for word search
 
 ## License

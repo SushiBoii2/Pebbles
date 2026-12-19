@@ -192,6 +192,7 @@ input, textarea { caret-color: var(--clay); }
 .day-list { display: flex; flex-direction: column; gap: 10px; }
 .day-item { border-left: 2px solid var(--line-strong); padding-left: 10px; }
 .day-item-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.day-more { padding: 0 2px; }
 
 /* Thread */
 .thread-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
