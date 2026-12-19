@@ -359,9 +359,94 @@
     return pool[pool.length - 1];
   }
 
+  // ---- Backups: dated file name, last backup line, gentle nudge ----
+
+  const NUDGE_AFTER_DAYS = 30;
+  const BACKUP_NUDGE = 'It is a good day to save a copy.';
+
+  // Export file name with the local date, like "pebbles-2026-12-20.txt".
+  function exportFileName(value) {
+    const d = value === undefined ? new Date() : (value instanceof Date ? value : new Date(toMs(value)));
+    return 'pebbles-' + dayKey(d) + '.txt';
+  }
+
+  // Whole local calendar days from one time to another. 0 means the same day.
+  function daysBetween(from, to) {
+    const a = new Date(toMs(from));
+    const b = new Date(toMs(to));
+    const startA = new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime();
+    const startB = new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime();
+    return Math.max(0, Math.round((startB - startA) / DAY_MS));
+  }
+
+  // A usable last export record is { at: time, count: number }. Anything else means no backup.
+  function cleanBackup(value) {
+    if (!value || typeof value !== 'object') return null;
+    const t = toMs(value.at);
+    if (isNaN(t)) return null;
+    const count = Number(value.count);
+    return { at: new Date(t).toISOString(), count: isFinite(count) && count >= 0 ? Math.floor(count) : 0 };
+  }
+
+  // Lines for the "Your data" card.
+  // Returns { line, nudge }. `line` is "Last backup: ..." or "No backup yet".
+  // `nudge` is "" unless there are entries and either there is no backup or the last one is 30+ days old.
+  function backupLines(lastExport, entryCount, now) {
+    const n = now === undefined ? new Date() : (now instanceof Date ? now : new Date(toMs(now)));
+    const record = cleanBackup(lastExport);
+    const count = Math.max(0, Math.floor(Number(entryCount) || 0));
+    if (!record) {
+      return { line: 'No backup yet', nudge: count > 0 ? BACKUP_NUDGE : '' };
+    }
+    const days = daysBetween(record.at, n);
+    let line = 'Last backup: ' + days + ' days ago';
+    if (days === 0) line = 'Last backup: today';
+    else if (days === 1) line = 'Last backup: yesterday';
+    const nudge = count > 0 && days >= NUDGE_AFTER_DAYS ? BACKUP_NUDGE : '';
+    return { line: line, nudge: nudge };
+  }
+
+  // Read saved browser data. Accepts the old shape (a plain list of entries)
+  // and the new shape ({ entries, lastExport }). A missing or bad backup record means no backup yet.
+  function parseStored(raw) {
+    if (raw == null || raw === '') return { entries: [], lastExport: null, blocked: false };
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch (err) {
+      return { entries: [], lastExport: null, blocked: true };
+    }
+    let list;
+    let lastExport = null;
+    if (Array.isArray(data)) {
+      list = data;
+    } else if (data && typeof data === 'object' && Array.isArray(data.entries)) {
+      list = data.entries;
+      lastExport = cleanBackup(data.lastExport);
+    } else {
+      return { entries: [], lastExport: null, blocked: false };
+    }
+    const entries = list.filter(function (e) {
+      return e && typeof e.id === 'string' && typeof e.text === 'string' &&
+        typeof e.time === 'string' && !isNaN(Date.parse(e.time));
+    }).sort(function (a, b) { return Date.parse(a.time) - Date.parse(b.time); });
+    return { entries: entries, lastExport: lastExport, blocked: false };
+  }
+
+  // Shape saved back to browser storage.
+  function formatStored(entries, lastExport) {
+    return JSON.stringify({ entries: entries, lastExport: cleanBackup(lastExport) });
+  }
+
   return {
     DAY_MS: DAY_MS,
     STOP_WORDS: STOP_WORDS,
+    NUDGE_AFTER_DAYS: NUDGE_AFTER_DAYS,
+    BACKUP_NUDGE: BACKUP_NUDGE,
+    exportFileName: exportFileName,
+    backupLines: backupLines,
+    parseStored: parseStored,
+    formatStored: formatStored,
     makeId: makeId,
     createEntry: createEntry,
     dayKey: dayKey,
