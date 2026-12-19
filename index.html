@@ -72,12 +72,19 @@
         <input id="import" type="file" accept=".txt,text/plain" hidden>
       </div>
       <p id="import-note" class="notice" role="status" aria-live="polite"></p>
+      <div class="print-row">
+        <label class="print-label" for="print-month">Print a month</label>
+        <select id="print-month" class="select"></select>
+        <button id="print-btn" class="btn" type="button">Print</button>
+      </div>
     </section>
 
     <footer class="foot">
       <p>Pebbles keeps everything on your device. No accounts, no server, no tracking.</p>
     </footer>
   </main>
+
+  <div id="print-sheet" class="print-sheet" aria-hidden="true"></div>
 
   <script src="logic.js"></script>
   <script src="pebbles.js"></script>

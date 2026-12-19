@@ -276,6 +276,27 @@ input, textarea { caret-color: var(--clay); }
 /* Backup */
 .backup-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
 
+/* Print a month */
+.print-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.print-label { font-size: 0.88rem; color: var(--ink); margin-right: 2px; }
+.select {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-height: 38px;
+  font-size: 0.88rem;
+  max-width: 100%;
+}
+.select:hover { background: var(--hover); border-color: #BFB197; }
+.select:disabled {
+  background: #EDE3D2;
+  color: var(--dim-paper);
+  border-color: var(--line);
+  cursor: not-allowed;
+}
+
 .foot { color: var(--dim-paper); font-size: 0.78rem; text-align: center; padding-top: 6px; }
 
 @media (min-width: 560px) {
@@ -287,4 +308,86 @@ input, textarea { caret-color: var(--clay); }
 @media (pointer: coarse) {
   .btn { min-height: 44px; }
   .btn.small { min-height: 38px; }
+  .select { min-height: 44px; }
+}
+
+/* ---- Print sheet ----
+   On screen the sheet is not shown. In print, only the sheet shows: white paper, ink text. */
+.print-sheet { display: none; }
+
+@media print {
+  @page { size: A4; margin: 16mm 15mm; }
+
+  html, body {
+    background: #FFFFFF !important;
+    color: #241F18 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Nothing from the app prints: no buttons, search, write box, counts or footer. */
+  body > *:not(.print-sheet) { display: none !important; }
+  body > .print-sheet { display: block !important; }
+
+  .print-sheet {
+    font-family: var(--font);
+    font-size: 11.5pt;
+    line-height: 1.45;
+    color: #241F18;
+    background: #FFFFFF;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .print-head { margin: 0 0 14pt; }
+  .print-title { font-size: 20pt; font-weight: 700; letter-spacing: 0.01em; margin: 0; }
+  .print-month { font-size: 12pt; font-weight: 600; color: #241F18; margin: 2pt 0 0; }
+
+  .print-day { margin: 0 0 12pt; }
+  .print-day-heading {
+    font-size: 10pt;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #241F18;
+    margin: 0 0 4pt;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /* Keep each entry whole on one page where possible. */
+  .print-entry {
+    margin: 0 0 9pt;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .print-entry-meta {
+    display: flex;
+    align-items: center;
+    gap: 8pt;
+    font-size: 9pt;
+    color: #5A5245;
+    margin: 0 0 1pt;
+  }
+  .print-time { font-variant-numeric: tabular-nums; }
+  .print-pin { display: inline-flex; align-items: center; gap: 4pt; color: #241F18; }
+  .print-pin-dot {
+    display: inline-block;
+    width: 7pt;
+    height: 7pt;
+    border-radius: 50%;
+    background: #B85C38;
+    flex: none;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .print-entry-text {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    orphans: 2;
+    widows: 2;
+  }
 }
