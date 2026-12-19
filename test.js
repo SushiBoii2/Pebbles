@@ -573,6 +573,122 @@ test('old saved data without a backup record still loads', function () {
   assert.strictEqual(L.parseStored(null).blocked, false);
 });
 
+// ---- Year at a glance: day counts, year list, month grids ----
+
+test('day counts group entries by local day key', function () {
+  const entries = [
+    entry('a', 'one', at(2026, 12, 18, 9, 0)),
+    entry('b', 'two', at(2026, 12, 19, 8, 0)),
+    entry('c', 'three', at(2026, 12, 19, 12, 0)),
+    entry('d', 'four', at(2026, 12, 19, 23, 59)),
+    entry('e', 'five', at(2026, 12, 20, 0, 0)),
+    { id: 'bad', text: 'bad time', time: 'not a date' }
+  ];
+  assert.deepStrictEqual(L.dayCounts(entries), {
+    '2026-12-18': 1,
+    '2026-12-19': 3,
+    '2026-12-20': 1
+  });
+  assert.deepStrictEqual(L.dayCounts([]), {});
+});
+
+test('year list is oldest first and splits at the year edge', function () {
+  const entries = [
+    entry('a', 'new year late', at(2026, 1, 1, 0, 0)),
+    entry('b', 'old year last minute', at(2025, 12, 31, 23, 59)),
+    entry('c', 'middle', at(2024, 6, 15, 12, 0)),
+    entry('d', 'later again', at(2026, 12, 19, 9, 0)),
+    entry('e', 'earliest', at(2024, 1, 1, 0, 0)),
+    { id: 'bad', text: 'bad time', time: '' }
+  ];
+  assert.deepStrictEqual(L.yearsWithEntries(entries), [2024, 2025, 2026]);
+  assert.deepStrictEqual(L.yearsWithEntries([]), []);
+});
+
+test('February in a leap year has 29 days and starts on the right weekday', function () {
+  const grid = L.monthGrid(2028, 2, at(2028, 2, 10, 12, 0));
+  assert.strictEqual(grid.year, 2028);
+  assert.strictEqual(grid.month, 2);
+  assert.strictEqual(grid.firstWeekday, 2); // 1 Feb 2028 is a Tuesday
+  assert.strictEqual(grid.daysInMonth, 29);
+  assert.strictEqual(grid.rows, 5);
+  assert.strictEqual(grid.weeks[0][0], null);
+  assert.strictEqual(grid.weeks[0][1], null);
+  assert.strictEqual(grid.weeks[0][2].day, 1);
+  const days = grid.weeks.flat().filter(Boolean);
+  assert.strictEqual(days.length, 29);
+  assert.strictEqual(days[28].day, 29);
+  assert.strictEqual(days[28].key, '2028-02-29');
+  assert.strictEqual(grid.weeks.every(function (w) { return w.length === 7; }), true);
+});
+
+test('a month starting on Sunday has no leading blank, one starting on Monday has one', function () {
+  const feb = L.monthGrid(2026, 2, at(2026, 2, 10, 12, 0));
+  assert.strictEqual(feb.firstWeekday, 0); // 1 Feb 2026 is a Sunday
+  assert.strictEqual(feb.weeks[0][0].day, 1);
+  assert.strictEqual(feb.weeks[0][6].day, 7);
+
+  const jun = L.monthGrid(2026, 6, at(2026, 6, 10, 12, 0));
+  assert.strictEqual(jun.firstWeekday, 1); // 1 Jun 2026 is a Monday
+  assert.strictEqual(jun.weeks[0][0], null);
+  assert.strictEqual(jun.weeks[0][1].day, 1);
+  assert.strictEqual(jun.weeks[0][6].day, 6);
+});
+
+test('month grids use whole week rows, from 4 up to 6', function () {
+  // Feb 2026: starts Sunday, 28 days, exactly 4 rows.
+  const feb = L.monthGrid(2026, 2, at(2026, 12, 19, 12, 0));
+  assert.strictEqual(feb.rows, 4);
+  assert.strictEqual(feb.weeks.length, 4);
+  // Aug 2026: starts Saturday, 31 days, needs 6 rows.
+  const aug = L.monthGrid(2026, 8, at(2026, 12, 19, 12, 0));
+  assert.strictEqual(aug.firstWeekday, 6);
+  assert.strictEqual(aug.rows, 6);
+  assert.strictEqual(aug.weeks[4][6].day, 29);
+  assert.strictEqual(aug.weeks[5][0].day, 30);
+  assert.strictEqual(aug.weeks[5][1].day, 31);
+  assert.strictEqual(aug.weeks[5][2], null);
+  // Every month of the year has whole rows of 7 slots and the right day count.
+  for (let m = 1; m <= 12; m++) {
+    const g = L.monthGrid(2026, m, at(2026, 12, 19, 12, 0));
+    assert.strictEqual(g.weeks.every(function (w) { return w.length === 7; }), true);
+    assert.strictEqual(g.weeks.flat().filter(Boolean).length, g.daysInMonth);
+    assert.strictEqual(g.weeks[0].slice(0, g.firstWeekday).every(function (c) { return c === null; }), true);
+  }
+});
+
+test('today is marked in its month grid and later days are future', function () {
+  const now = at(2026, 12, 19, 12, 0);
+  const grid = L.monthGrid(2026, 12, now);
+  const cells = grid.weeks.flat().filter(Boolean);
+  const todays = cells.filter(function (c) { return c.isToday; });
+  assert.strictEqual(todays.length, 1);
+  assert.strictEqual(todays[0].day, 19);
+  assert.strictEqual(todays[0].key, '2026-12-19');
+  assert.strictEqual(todays[0].isFuture, false);
+  cells.forEach(function (c) {
+    assert.strictEqual(c.isFuture, c.day > 19, 'future flag for day ' + c.day);
+  });
+  // Today is not marked in another month, and days before the year are not future.
+  const other = L.monthGrid(2026, 11, now).weeks.flat().filter(Boolean);
+  assert.strictEqual(other.some(function (c) { return c.isToday; }), false);
+  assert.strictEqual(other.every(function (c) { return c.isFuture === false; }), true);
+  // If today is in another year, the whole month is future and nothing is today.
+  const later = L.monthGrid(2026, 12, at(2025, 12, 19, 12, 0)).weeks.flat().filter(Boolean);
+  assert.strictEqual(later.some(function (c) { return c.isToday; }), false);
+  assert.strictEqual(later.every(function (c) { return c.isFuture; }), true);
+});
+
+test('day summary and filter line use plain English', function () {
+  assert.strictEqual(L.daySummary('2026-12-19', 3), 'Sat 19 Dec 2026, 3 pebbles');
+  assert.strictEqual(L.daySummary('2026-12-19', 1), 'Sat 19 Dec 2026, 1 pebble');
+  assert.strictEqual(L.daySummary('2026-12-19', 0), 'Sat 19 Dec 2026, 0 pebbles');
+  assert.strictEqual(L.daySummary('bad', 3), '');
+  const now = at(2026, 12, 19, 12, 0);
+  assert.strictEqual(L.dayFilterLabel('2026-12-19', now), 'showing Sat 19 Dec');
+  assert.strictEqual(L.dayFilterLabel('2024-12-19', now), 'showing Thu 19 Dec 2024');
+});
+
 // ---- Summary ----
 
 console.log('');
