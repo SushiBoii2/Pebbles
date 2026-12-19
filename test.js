@@ -1,0 +1,254 @@
+/* Pebbles logic tests. Run with: node test.js */
+'use strict';
+
+const assert = require('assert');
+const L = require('./logic.js');
+
+let passed = 0;
+let failed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log('ok   ' + name);
+  } catch (err) {
+    failed++;
+    console.log('FAIL ' + name);
+    console.log('     ' + (err && err.message ? err.message : err));
+  }
+}
+
+function at(year, month, day, hour, minute) {
+  return new Date(year, month - 1, day, hour, minute, 0, 0);
+}
+
+function entry(id, text, date) {
+  return { id: id, text: text, time: date.toISOString() };
+}
+
+// ---- Export and import ----
+
+test('export writes one line per entry with newlines as \\n', function () {
+  const entries = [
+    entry('a', 'coffee on the balcony', at(2026, 12, 19, 9, 5)),
+    entry('b', 'line one\nline two', at(2026, 12, 20, 18, 30))
+  ];
+  const text = L.formatExport(entries);
+  assert.strictEqual(
+    text,
+    '2026-12-19T09:05 | coffee on the balcony\n2026-12-20T18:30 | line one\\nline two\n'
+  );
+});
+
+test('export then import round-trip adds everything with no duplicates', function () {
+  const now = new Date();
+  const entries = [
+    L.createEntry('first small thing', new Date(now.getTime() - 3 * L.DAY_MS)),
+    L.createEntry('second thing\nwith two lines', new Date(now.getTime() - 2 * L.DAY_MS)),
+    L.createEntry('pipe | inside | text', new Date(now.getTime() - 1 * L.DAY_MS)),
+    L.createEntry('a thing from today', now)
+  ];
+  const file = L.formatExport(entries);
+  const parsed = L.parseExport(file);
+  assert.strictEqual(parsed.length, 4);
+
+  const result = L.mergeImport([], parsed);
+  assert.strictEqual(result.added, 4);
+  assert.strictEqual(result.skipped, 0);
+  assert.strictEqual(result.entries.length, 4);
+  assert.deepStrictEqual(result.entries.map(function (e) { return e.text; }), entries.map(function (e) { return e.text; }));
+  // Export keeps minutes only, so the time survives to the minute.
+  assert.deepStrictEqual(result.entries.map(function (e) { return L.formatStamp(e.time); }), entries.map(function (e) { return L.formatStamp(e.time); }));
+
+  // All ids are fresh and unique.
+  const ids = new Set(result.entries.map(function (e) { return e.id; }));
+  assert.strictEqual(ids.size, 4);
+});
+
+test('importing the same file twice adds nothing the second time', function () {
+  const entries = [
+    entry('a', 'one', at(2026, 12, 18, 8, 0)),
+    entry('b', 'two\nlines', at(2026, 12, 19, 21, 15))
+  ];
+  const parsed = L.parseExport(L.formatExport(entries));
+
+  const first = L.mergeImport([], parsed);
+  assert.strictEqual(first.added, 2);
+  assert.strictEqual(first.skipped, 0);
+
+  const second = L.mergeImport(first.entries, parsed);
+  assert.strictEqual(second.added, 0);
+  assert.strictEqual(second.skipped, 2);
+  assert.strictEqual(second.entries.length, 2);
+  assert.deepStrictEqual(second.entries.map(function (e) { return e.text; }), ['one', 'two\nlines']);
+});
+
+test('import skips entries with the same id or the same time and text', function () {
+  const existing = [entry('same-id', 'hello', at(2026, 12, 19, 10, 0))];
+  const incoming = [
+    { id: 'same-id', text: 'different text', time: at(2026, 12, 19, 11, 0).toISOString() },
+    { id: 'other-id', text: 'hello', time: at(2026, 12, 19, 10, 0).toISOString() },
+    { id: 'new-id', text: 'brand new', time: at(2026, 12, 19, 12, 0).toISOString() }
+  ];
+  const result = L.mergeImport(existing, incoming);
+  assert.strictEqual(result.added, 1);
+  assert.strictEqual(result.skipped, 2);
+  assert.strictEqual(result.entries.length, 2);
+  assert.strictEqual(result.entries[1].text, 'brand new');
+});
+
+test('re-importing an export into the same list adds nothing', function () {
+  const entries = [
+    L.createEntry('saved with seconds', at(2026, 12, 19, 10, 0)),
+    L.createEntry('saved later', at(2026, 12, 19, 10, 0))
+  ];
+  const parsed = L.parseExport(L.formatExport(entries));
+  const result = L.mergeImport(entries, parsed);
+  assert.strictEqual(result.added, 0);
+  assert.strictEqual(result.entries.length, 2);
+});
+
+test('import merges new entries in time order and keeps existing ones', function () {
+  const existing = [entry('old', 'yesterday', at(2026, 12, 18, 9, 0))];
+  const parsed = L.parseExport('2026-12-18T08:00 | earlier\n2026-12-20T08:00 | later\n');
+  const result = L.mergeImport(existing, parsed);
+  assert.strictEqual(result.added, 2);
+  assert.deepStrictEqual(result.entries.map(function (e) { return e.text; }), ['earlier', 'yesterday', 'later']);
+});
+
+test('parseExport skips bad lines and bad dates', function () {
+  const parsed = L.parseExport([
+    'garbage line',
+    '2026-13-40T10:00 | bad date',
+    '2026-12-19T10:00 |   ',
+    '2026-12-19T10:00 | good',
+    ''
+  ].join('\n'));
+  assert.strictEqual(parsed.length, 1);
+  assert.strictEqual(parsed[0].text, 'good');
+});
+
+// ---- Word count ----
+
+test('word count skips short words and common words', function () {
+  const now = at(2026, 12, 19, 12, 0);
+  const entries = [
+    entry('a', 'The cat and the dog was in a boat with the cat', now),
+    entry('b', 'That cat is just a cat from here. This cat!', now),
+    entry('c', 'ok go be at it', now)
+  ];
+  const words = L.topWords(entries, now, 12);
+  assert.deepStrictEqual(words, [
+    { word: 'cat', count: 5 },
+    { word: 'boat', count: 1 },
+    { word: 'dog', count: 1 }
+  ]);
+  const listed = words.map(function (w) { return w.word; });
+  ['the', 'and', 'was', 'that', 'this', 'with', 'for', 'you', 'have', 'just', 'from', 'here', 'ok', 'go', 'be', 'at', 'it'].forEach(function (w) {
+    assert.ok(!listed.includes(w), 'should skip "' + w + '"');
+  });
+});
+
+test('word count uses only the last 30 days and returns at most 12 words', function () {
+  const now = at(2026, 12, 19, 12, 0);
+  const entries = [
+    entry('old', 'dinosaur dinosaur dinosaur', new Date(now.getTime() - 31 * L.DAY_MS)),
+    entry('edge', 'amber', new Date(now.getTime() - 30 * L.DAY_MS)),
+    entry('future', 'unicorn', new Date(now.getTime() + 60 * 60 * 1000)),
+    entry('new', 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau', now)
+  ];
+  const words = L.topWords(entries, now, 12);
+  assert.strictEqual(words.length, 12);
+  const listed = words.map(function (w) { return w.word; });
+  assert.ok(listed.includes('amber'), '30 days ago is inside the window');
+  assert.ok(!listed.includes('dinosaur'), '31 days ago is outside the window');
+  assert.ok(!listed.includes('unicorn'), 'future entries are outside the window');
+  // "mu", "nu" and "pi" are too short. "amber" is inside the 30-day window.
+  assert.deepStrictEqual(listed, ['alpha', 'amber', 'beta', 'delta', 'epsilon', 'eta', 'gamma', 'iota', 'kappa', 'lambda', 'omicron', 'rho']);
+});
+
+// ---- Search ----
+
+test('search is case-insensitive and matches part of a word', function () {
+  const entries = [
+    entry('a', 'Warm Coffee on the balcony', at(2026, 12, 19, 9, 0)),
+    entry('b', 'the rain stopped', at(2026, 12, 19, 10, 0)),
+    entry('c', 'COFFEE again', at(2026, 12, 19, 11, 0))
+  ];
+  assert.deepStrictEqual(L.filterEntries(entries, 'coffee').map(function (e) { return e.id; }), ['a', 'c']);
+  assert.deepStrictEqual(L.filterEntries(entries, 'COFFEE').map(function (e) { return e.id; }), ['a', 'c']);
+  assert.deepStrictEqual(L.filterEntries(entries, 'RaIn').map(function (e) { return e.id; }), ['b']);
+  assert.deepStrictEqual(L.filterEntries(entries, 'ff').map(function (e) { return e.id; }), ['a', 'c']);
+  assert.deepStrictEqual(L.filterEntries(entries, 'nothing').map(function (e) { return e.id; }), []);
+  assert.strictEqual(L.filterEntries(entries, '   ').length, 3);
+  assert.strictEqual(L.filterEntries(entries, '').length, 3);
+});
+
+// ---- Day grouping ----
+
+test('day grouping puts entries under the right heading, oldest first', function () {
+  const entries = [
+    entry('c', 'sunday evening', at(2026, 12, 20, 21, 0)),
+    entry('a', 'saturday morning', at(2026, 12, 19, 8, 30)),
+    entry('d', 'monday morning', at(2026, 12, 21, 7, 0)),
+    entry('b', 'saturday night', at(2026, 12, 19, 23, 10))
+  ];
+  const groups = L.groupByDay(entries);
+  assert.strictEqual(groups.length, 3);
+  assert.deepStrictEqual(groups.map(function (g) { return g.heading; }), ['Sat 19 Dec', 'Sun 20 Dec', 'Mon 21 Dec']);
+  assert.deepStrictEqual(groups[0].entries.map(function (e) { return e.id; }), ['a', 'b']);
+  assert.deepStrictEqual(groups[1].entries.map(function (e) { return e.id; }), ['c']);
+  assert.deepStrictEqual(groups[2].entries.map(function (e) { return e.id; }), ['d']);
+  assert.strictEqual(groups[0].key, '2026-12-19');
+  assert.deepStrictEqual(L.groupByDay([]), []);
+});
+
+// ---- On this day, from before, entry creation ----
+
+test('on this day shows entries from the same date in earlier years only', function () {
+  const now = at(2026, 12, 19, 12, 0);
+  const entries = [
+    entry('a', 'last year', at(2025, 12, 19, 9, 0)),
+    entry('b', 'two years ago', at(2024, 12, 19, 9, 0)),
+    entry('c', 'today', at(2026, 12, 19, 9, 0)),
+    entry('d', 'other day last year', at(2025, 12, 18, 9, 0)),
+    entry('e', 'same day next year', at(2027, 12, 19, 9, 0))
+  ];
+  const list = L.onThisDay(entries, now);
+  assert.deepStrictEqual(list.map(function (e) { return e.id; }), ['b', 'a']);
+  assert.deepStrictEqual(L.onThisDay([entry('c', 'today', now)], now), []);
+});
+
+test('from before skips today and hides when there is no old entry', function () {
+  const now = at(2026, 12, 19, 12, 0);
+  const todayOnly = [entry('t', 'today', at(2026, 12, 19, 9, 0))];
+  assert.strictEqual(L.pickFromBefore(todayOnly, now, function () { return 0.5; }, null), null);
+
+  const old = [
+    entry('recent', 'yesterday', at(2026, 12, 18, 9, 0)),
+    entry('older', 'last year', at(2025, 12, 19, 9, 0)),
+    entry('today', 'today', at(2026, 12, 19, 9, 0))
+  ];
+  for (let i = 0; i < 20; i++) {
+    const pick = L.pickFromBefore(old, now, function () { return i / 20; }, null);
+    assert.ok(pick && pick.id !== 'today');
+  }
+  // The bigger the random roll, the older the hit: the oldest entry owns the top of the range.
+  const weights = L.pickFromBefore(old, now, function () { return 0.99; }, null);
+  assert.strictEqual(weights.id, 'older');
+  const excluded = L.pickFromBefore(old, now, function () { return 0; }, 'recent');
+  assert.strictEqual(excluded.id, 'older');
+});
+
+test('createEntry trims the text and keeps inner newlines', function () {
+  const now = at(2026, 12, 19, 12, 34);
+  const e = L.createEntry('  hi\r\nthere  ', now, 'fixed');
+  assert.deepStrictEqual(e, { id: 'fixed', text: 'hi\nthere', time: now.toISOString() });
+});
+
+// ---- Summary ----
+
+console.log('');
+console.log(passed + ' passed, ' + failed + ' failed');
+if (failed > 0) process.exit(1);
