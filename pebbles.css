@@ -290,6 +290,31 @@ input, textarea { caret-color: var(--clay); }
   font-size: 0.92rem;
 }
 .words .count { color: var(--dim); font-variant-numeric: tabular-nums; }
+/* Each word is a plain button. The active word gets clay text and a clay underline. */
+.word-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-radius: 3px;
+}
+.word-btn:hover { color: var(--clay-dark); }
+.word-btn.is-active {
+  color: var(--clay-dark);
+  text-decoration: underline;
+  text-decoration-color: var(--clay);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.word-btn:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
 
 /* Backup */
 .backup-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
