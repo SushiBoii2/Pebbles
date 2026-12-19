@@ -28,12 +28,15 @@
   const importBtn = $('import-btn');
   const importInput = $('import');
   const importNote = $('import-note');
+  const backupLine = $('backup-line');
+  const backupNudge = $('backup-nudge');
   const printMonth = $('print-month');
   const printBtn = $('print-btn');
   const printSheet = $('print-sheet');
   const installBtn = $('install-btn');
 
   let entries = [];
+  let lastExport = null;
   let confirmId = null;
   let beforeEntry = null;
   let focusAfterRender = null;
@@ -41,25 +44,20 @@
 
   // ---- Storage ----
 
-  function loadEntries() {
+  // Entries and the last backup record share one key. Old saved data (a plain list) still loads.
+  function loadState() {
+    let raw = null;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { list: [], blocked: false };
-      const data = JSON.parse(raw);
-      if (!Array.isArray(data)) return { list: [], blocked: false };
-      const list = data.filter(function (e) {
-        return e && typeof e.id === 'string' && typeof e.text === 'string' &&
-          typeof e.time === 'string' && !isNaN(Date.parse(e.time));
-      }).sort(function (a, b) { return Date.parse(a.time) - Date.parse(b.time); });
-      return { list: list, blocked: false };
+      raw = localStorage.getItem(STORAGE_KEY);
     } catch (err) {
-      return { list: [], blocked: true };
+      return { entries: [], lastExport: null, blocked: true };
     }
+    return L.parseStored(raw);
   }
 
-  function saveEntries(next) {
+  function saveState(nextEntries, nextLastExport) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(STORAGE_KEY, L.formatStored(nextEntries, nextLastExport));
       return true;
     } catch (err) {
       return false;
@@ -357,12 +355,21 @@
     });
   }
 
+  // Last backup line, and a gentle nudge only when there are entries and no recent backup.
+  function renderBackup() {
+    const state = L.backupLines(lastExport, entries.length, new Date());
+    backupLine.textContent = state.line;
+    backupNudge.textContent = state.nudge;
+    backupNudge.hidden = !state.nudge;
+  }
+
   function renderAll() {
     renderBefore();
     renderOnThisDay();
     renderThread();
     renderWords();
     renderPrintOptions();
+    renderBackup();
   }
 
   // ---- Actions ----
@@ -378,7 +385,7 @@
     const next = entries.concat(entry).sort(function (a, b) {
       return Date.parse(a.time) - Date.parse(b.time);
     });
-    if (!saveEntries(next)) {
+    if (!saveState(next, lastExport)) {
       setNotice(notice, 'Could not save. Browser storage is full or blocked. Your text is still in the box.', true);
       return;
     }
@@ -392,7 +399,7 @@
 
   function setPin(id, pin) {
     const next = pin ? L.pinEntry(entries, id, new Date()) : L.unpinEntry(entries, id);
-    if (!saveEntries(next)) {
+    if (!saveState(next, lastExport)) {
       setNotice(notice, 'Could not save the change. Browser storage is full or blocked.', true);
       return;
     }
@@ -427,7 +434,7 @@
 
   function doDelete(id) {
     const next = entries.filter(function (e) { return e.id !== id; });
-    if (!saveEntries(next)) {
+    if (!saveState(next, lastExport)) {
       setNotice(notice, 'Could not save the change. Browser storage is full or blocked.', true);
       return;
     }
@@ -465,16 +472,21 @@
   }
 
   function onExport() {
+    const now = new Date();
     const data = L.formatExport(entries);
     const blob = new Blob([data], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'pebbles.txt';
+    a.download = L.exportFileName(now);
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    // Remember this export on this device: when it happened and how many entries it held.
+    const record = { at: now.toISOString(), count: entries.length };
+    if (saveState(entries, record)) lastExport = record;
+    renderBackup();
     const n = entries.length;
     setNotice(notice, n ? 'Exported ' + n + (n === 1 ? ' entry.' : ' entries.') : 'Exported an empty file.');
   }
@@ -490,7 +502,7 @@
     const incoming = L.parseExport(content);
     const result = L.mergeImport(entries, incoming);
     if (result.added > 0) {
-      if (!saveEntries(result.entries)) {
+      if (!saveState(result.entries, lastExport)) {
         setNotice(importNote, 'Could not save imported entries. Browser storage is full or blocked.', true);
         return;
       }
@@ -603,8 +615,9 @@
 
   // ---- Start ----
 
-  const loaded = loadEntries();
-  entries = loaded.list;
+  const loaded = loadState();
+  entries = loaded.entries;
+  lastExport = loaded.lastExport;
   renderAll();
   if (loaded.blocked) {
     setNotice(notice, 'Browser storage is blocked. Pebbles cannot keep entries in this browser. Your text stays in the box.', true);
