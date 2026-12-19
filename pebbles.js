@@ -574,6 +574,7 @@
     if (!entries.some(function (e) { return e.id === id; })) return;
     editId = id;
     confirmId = null;
+    setNotice(notice, '');
     focusAfterRender = 'edit-box';
     renderThread();
   }
@@ -609,6 +610,7 @@
     }
     entries = result.entries;
     editId = null;
+    setNotice(notice, '');
     renderAll();
     if (refocus) focusEditButton(id);
   }
