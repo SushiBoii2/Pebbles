@@ -31,11 +31,13 @@
   const printMonth = $('print-month');
   const printBtn = $('print-btn');
   const printSheet = $('print-sheet');
+  const installBtn = $('install-btn');
 
   let entries = [];
   let confirmId = null;
   let beforeEntry = null;
   let focusAfterRender = null;
+  let installPrompt = null;
 
   // ---- Storage ----
 
@@ -575,6 +577,30 @@
     if (file) onImportFile(file);
   });
 
+  // ---- Install prompt: show a small Install button only when the browser offers one ----
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    installPrompt = e;
+    installBtn.hidden = false;
+  });
+
+  installBtn.addEventListener('click', function () {
+    if (!installPrompt) return;
+    const promptEvent = installPrompt;
+    installPrompt = null;
+    installBtn.hidden = true;
+    promptEvent.prompt();
+    if (promptEvent.userChoice && typeof promptEvent.userChoice.then === 'function') {
+      promptEvent.userChoice.then(function () {}, function () {});
+    }
+  });
+
+  window.addEventListener('appinstalled', function () {
+    installPrompt = null;
+    installBtn.hidden = true;
+  });
+
   // ---- Start ----
 
   const loaded = loadEntries();
@@ -582,5 +608,12 @@
   renderAll();
   if (loaded.blocked) {
     setNotice(notice, 'Browser storage is blocked. Pebbles cannot keep entries in this browser. Your text stays in the box.', true);
+  }
+
+  // Offline shell. If service workers are not available, the page still works online.
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    });
   }
 })();
