@@ -327,30 +327,42 @@
     return groups;
   }
 
-  // Entries from the same date in earlier years, oldest first.
-  function onThisDay(entries, now) {
-    const n = now instanceof Date ? now : new Date(toMs(now));
+  // Entries from the same date in earlier years, newest year first, up to `limit` (default 5).
+  // Entries from the current year and future dates never count. 29 Feb only matches years
+  // that really have a 29 Feb. Returns { entries, total }: the shown list and the full count.
+  function onThisDay(entries, now, limit) {
+    const n = now === undefined ? new Date() : (now instanceof Date ? now : new Date(toMs(now)));
     const month = n.getMonth();
     const date = n.getDate();
     const year = n.getFullYear();
-    return entries.filter(function (entry) {
-      const d = new Date(toMs(entry.time));
+    const max = limit === undefined ? 5 : Math.max(0, Math.floor(Number(limit) || 0));
+    const list = entries.filter(function (entry) {
+      const t = toMs(entry.time);
+      if (isNaN(t)) return false;
+      const d = new Date(t);
       return d.getMonth() === month && d.getDate() === date && d.getFullYear() < year;
-    }).sort(byTime);
+    }).sort(function (a, b) {
+      const diff = toMs(b.time) - toMs(a.time);
+      if (diff !== 0) return diff;
+      return String(a.id).localeCompare(String(b.id));
+    });
+    return { entries: list.slice(0, max), total: list.length };
   }
 
   function isFromToday(entry, now) {
     return dayKey(entry.time) === dayKey(now instanceof Date ? now : new Date(toMs(now)));
   }
 
-  // Pick one entry that is not from today. Older entries get more weight.
-  // `excludeId` avoids showing the same entry twice. Returns null when there is none.
-  function pickFromBefore(entries, now, rng, excludeId) {
+  // Pick one entry that is not from today and not in `skipIds` (the entries shown in On this day).
+  // Older entries get more weight. `excludeId` avoids showing the same entry twice on Shuffle.
+  // Returns null when nothing is left.
+  function pickFromBefore(entries, now, rng, excludeId, skipIds) {
     const random = rng || Math.random;
     const n = now instanceof Date ? now : new Date(toMs(now));
     const todayStart = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+    const skip = skipIds instanceof Set ? skipIds : new Set(skipIds || []);
     let pool = entries.filter(function (entry) {
-      return !isFromToday(entry, n);
+      return !isFromToday(entry, n) && !skip.has(entry.id);
     });
     if (excludeId) {
       const others = pool.filter(function (entry) { return entry.id !== excludeId; });
@@ -561,45 +573,6 @@
     return formatDayLong(d) + ', ' + pebbleCount(count);
   }
 
-  // ---- A year ago today ----
-
-  // Entries written on the same day and month in an earlier year.
-  // Picks the newest earlier year that has such an entry. Returns { year, entries },
-  // with entries oldest first. Today's entries and the current year never count.
-  // 29 Feb only matches years that really have a 29 Feb, because the date has to exist.
-  function yearAgoEntries(entries, now) {
-    const n = now === undefined ? new Date() : (now instanceof Date ? now : new Date(toMs(now)));
-    const month = n.getMonth();
-    const day = n.getDate();
-    const year = n.getFullYear();
-    let bestYear = null;
-    for (let i = 0; i < entries.length; i++) {
-      const t = toMs(entries[i].time);
-      if (isNaN(t)) continue;
-      const d = new Date(t);
-      if (d.getMonth() !== month || d.getDate() !== day) continue;
-      const y = d.getFullYear();
-      if (y >= year) continue;
-      if (bestYear === null || y > bestYear) bestYear = y;
-    }
-    if (bestYear === null) return { year: null, entries: [] };
-    const list = entries.filter(function (entry) {
-      const t = toMs(entry.time);
-      if (isNaN(t)) return false;
-      const d = new Date(t);
-      return d.getFullYear() === bestYear && d.getMonth() === month && d.getDate() === day;
-    }).sort(byTime);
-    return { year: bestYear, entries: list };
-  }
-
-  // Next position in a list, wrapping back to the first after the last. 0 when the list is empty.
-  function nextEntryIndex(index, length) {
-    const n = Math.max(0, Math.floor(Number(length) || 0));
-    if (n === 0) return 0;
-    const i = Math.floor(Number(index) || 0);
-    return (((i % n) + n) + 1) % n;
-  }
-
   // Filter line for a day, like "showing Sat 19 Dec". Adds the year when it is not this year.
   function dayFilterLabel(key, now) {
     const d = parseDayKey(key);
@@ -652,8 +625,6 @@
     formatDayLong: formatDayLong,
     pebbleCount: pebbleCount,
     daySummary: daySummary,
-    dayFilterLabel: dayFilterLabel,
-    yearAgoEntries: yearAgoEntries,
-    nextEntryIndex: nextEntryIndex
+    dayFilterLabel: dayFilterLabel
   };
 });
