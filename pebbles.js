@@ -28,6 +28,9 @@
   const importBtn = $('import-btn');
   const importInput = $('import');
   const importNote = $('import-note');
+  const printMonth = $('print-month');
+  const printBtn = $('print-btn');
+  const printSheet = $('print-sheet');
 
   let entries = [];
   let confirmId = null;
@@ -281,11 +284,83 @@
     wordsEmpty.hidden = list.length > 0;
   }
 
+  // Month picker: only months with entries, newest first.
+  function renderPrintOptions() {
+    const months = L.monthsWithEntries(entries);
+    const keep = printMonth.value;
+    printMonth.textContent = '';
+    months.forEach(function (m) {
+      const opt = document.createElement('option');
+      opt.value = m.key;
+      opt.textContent = m.label;
+      printMonth.appendChild(opt);
+    });
+    if (months.some(function (m) { return m.key === keep; })) printMonth.value = keep;
+    const hasMonths = months.length > 0;
+    printMonth.disabled = !hasMonths;
+    printBtn.disabled = !hasMonths;
+  }
+
+  // Build the sheet that the browser prints. Only this sheet shows in print.
+  function buildPrintSheet(key) {
+    const list = L.entriesForMonth(entries, key);
+    printSheet.textContent = '';
+
+    const head = document.createElement('header');
+    head.className = 'print-head';
+    const title = document.createElement('h1');
+    title.className = 'print-title';
+    title.textContent = 'Pebbles';
+    const month = document.createElement('p');
+    month.className = 'print-month';
+    month.textContent = L.monthLabel(key);
+    head.appendChild(title);
+    head.appendChild(month);
+    printSheet.appendChild(head);
+
+    L.groupByDay(list).forEach(function (group) {
+      const section = document.createElement('section');
+      section.className = 'print-day';
+      const h = document.createElement('h2');
+      h.className = 'print-day-heading';
+      h.textContent = group.heading;
+      section.appendChild(h);
+      group.entries.forEach(function (entry) {
+        const article = document.createElement('article');
+        article.className = 'print-entry';
+        const meta = document.createElement('div');
+        meta.className = 'print-entry-meta';
+        const time = document.createElement('span');
+        time.className = 'print-time';
+        time.textContent = L.formatTime(entry.time);
+        meta.appendChild(time);
+        if (L.isPinned(entry)) {
+          const pin = document.createElement('span');
+          pin.className = 'print-pin';
+          const dot = document.createElement('span');
+          dot.className = 'print-pin-dot';
+          dot.setAttribute('aria-hidden', 'true');
+          pin.appendChild(dot);
+          pin.appendChild(document.createTextNode('pinned'));
+          meta.appendChild(pin);
+        }
+        const text = document.createElement('p');
+        text.className = 'print-entry-text';
+        text.textContent = entry.text;
+        article.appendChild(meta);
+        article.appendChild(text);
+        section.appendChild(article);
+      });
+      printSheet.appendChild(section);
+    });
+  }
+
   function renderAll() {
     renderBefore();
     renderOnThisDay();
     renderThread();
     renderWords();
+    renderPrintOptions();
   }
 
   // ---- Actions ----
@@ -424,6 +499,13 @@
     setNotice(importNote, 'Added ' + result.added + '. Skipped ' + result.skipped + '.');
   }
 
+  function onPrint() {
+    const key = printMonth.value;
+    if (!key) return;
+    buildPrintSheet(key);
+    window.print();
+  }
+
   // ---- Events ----
 
   sendBtn.addEventListener('click', onSend);
@@ -482,6 +564,8 @@
   });
 
   exportBtn.addEventListener('click', onExport);
+
+  printBtn.addEventListener('click', onPrint);
 
   importBtn.addEventListener('click', function () { importInput.click(); });
 
