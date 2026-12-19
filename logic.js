@@ -438,6 +438,23 @@
     return JSON.stringify({ entries: entries, lastExport: cleanBackup(lastExport) });
   }
 
+  // Change one entry's text by id. Trims the text the same way a new entry is trimmed.
+  // Empty text (or only spaces) and an unknown id leave the list as it was.
+  // Returns { entries, changed }. Date, time, pin and list order stay the same.
+  function editEntry(entries, id, text) {
+    const clean = String(text == null ? '' : text).replace(/\r\n?/g, '\n').trim();
+    if (!clean) return { entries: entries, changed: false };
+    let index = -1;
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i] && entries[i].id === id) { index = i; break; }
+    }
+    if (index === -1) return { entries: entries, changed: false };
+    if (entries[index].text === clean) return { entries: entries, changed: false };
+    const next = entries.slice();
+    next[index] = Object.assign({}, entries[index], { text: clean });
+    return { entries: next, changed: true };
+  }
+
   // ---- Year at a glance: day counts, years, month grids ----
 
   // Number of entries per local day key, like { '2026-12-19': 3 }.
@@ -572,6 +589,7 @@
     onThisDay: onThisDay,
     isFromToday: isFromToday,
     pickFromBefore: pickFromBefore,
+    editEntry: editEntry,
     dayCounts: dayCounts,
     yearsWithEntries: yearsWithEntries,
     monthGrid: monthGrid,
