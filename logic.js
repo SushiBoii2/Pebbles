@@ -546,6 +546,45 @@
     return formatDayLong(d) + ', ' + pebbleCount(count);
   }
 
+  // ---- A year ago today ----
+
+  // Entries written on the same day and month in an earlier year.
+  // Picks the newest earlier year that has such an entry. Returns { year, entries },
+  // with entries oldest first. Today's entries and the current year never count.
+  // 29 Feb only matches years that really have a 29 Feb, because the date has to exist.
+  function yearAgoEntries(entries, now) {
+    const n = now === undefined ? new Date() : (now instanceof Date ? now : new Date(toMs(now)));
+    const month = n.getMonth();
+    const day = n.getDate();
+    const year = n.getFullYear();
+    let bestYear = null;
+    for (let i = 0; i < entries.length; i++) {
+      const t = toMs(entries[i].time);
+      if (isNaN(t)) continue;
+      const d = new Date(t);
+      if (d.getMonth() !== month || d.getDate() !== day) continue;
+      const y = d.getFullYear();
+      if (y >= year) continue;
+      if (bestYear === null || y > bestYear) bestYear = y;
+    }
+    if (bestYear === null) return { year: null, entries: [] };
+    const list = entries.filter(function (entry) {
+      const t = toMs(entry.time);
+      if (isNaN(t)) return false;
+      const d = new Date(t);
+      return d.getFullYear() === bestYear && d.getMonth() === month && d.getDate() === day;
+    }).sort(byTime);
+    return { year: bestYear, entries: list };
+  }
+
+  // Next position in a list, wrapping back to the first after the last. 0 when the list is empty.
+  function nextEntryIndex(index, length) {
+    const n = Math.max(0, Math.floor(Number(length) || 0));
+    if (n === 0) return 0;
+    const i = Math.floor(Number(index) || 0);
+    return (((i % n) + n) + 1) % n;
+  }
+
   // Filter line for a day, like "showing Sat 19 Dec". Adds the year when it is not this year.
   function dayFilterLabel(key, now) {
     const d = parseDayKey(key);
@@ -596,6 +635,8 @@
     formatDayLong: formatDayLong,
     pebbleCount: pebbleCount,
     daySummary: daySummary,
-    dayFilterLabel: dayFilterLabel
+    dayFilterLabel: dayFilterLabel,
+    yearAgoEntries: yearAgoEntries,
+    nextEntryIndex: nextEntryIndex
   };
 });
