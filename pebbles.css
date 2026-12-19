@@ -297,6 +297,9 @@ input, textarea { caret-color: var(--clay); }
   cursor: not-allowed;
 }
 
+/* Put it on your phone */
+.install-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; }
+
 .foot { color: var(--dim-paper); font-size: 0.78rem; text-align: center; padding-top: 6px; }
 
 @media (min-width: 560px) {
