@@ -275,6 +275,9 @@ input, textarea { caret-color: var(--clay); }
 
 /* Backup */
 .backup-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+/* Last backup line: quiet dim ink. The nudge uses the clay accent, never red. */
+.backup-line { margin-top: 2px; }
+.backup-nudge { color: var(--clay-dark); font-size: 0.8rem; margin-top: 1px; }
 
 /* Print a month */
 .print-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
