@@ -5,7 +5,7 @@
    app shell file changes. The new worker installs, activates at once (skipWaiting and
    clients.claim), deletes old pebbles-* caches, and the next load gets the new files. */
 
-const CACHE_VERSION = 'pebbles-v2';
+const CACHE_VERSION = 'pebbles-v3';
 
 const APP_SHELL = [
   './',

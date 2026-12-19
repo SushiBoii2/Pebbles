@@ -55,9 +55,25 @@
         <input id="search" type="text" placeholder="search your entries" autocomplete="off" spellcheck="false">
         <button id="clear-search" class="btn small" type="button" hidden>Clear</button>
       </div>
+      <p id="day-filter" class="meta day-filter" hidden><span id="day-filter-text"></span> <button id="clear-day" class="link-btn" type="button">Show all</button></p>
       <p id="empty" class="empty" hidden>No pebbles yet. Write one small thing above.</p>
       <p id="no-results" class="empty" hidden>No entries match that search.</p>
       <div id="thread" class="thread"></div>
+    </section>
+
+    <section class="panel year" aria-labelledby="year-title">
+      <div class="year-head">
+        <div>
+          <h2 id="year-title">Your year</h2>
+          <p id="year-number" class="year-number">2026</p>
+        </div>
+        <div class="year-nav">
+          <button id="prev-year" class="btn small" type="button">previous year</button>
+          <button id="next-year" class="btn small" type="button">next year</button>
+        </div>
+      </div>
+      <p id="year-line" class="meta year-line" role="status" aria-live="polite"></p>
+      <div id="year-grid" class="year-grid"></div>
     </section>
 
     <section class="panel" aria-labelledby="words-title">
@@ -84,7 +100,7 @@
         <button id="print-btn" class="btn" type="button">Print</button>
       </div>
       <div class="install-row">
-        <p class="meta">Put it on your phone: open the browser menu and choose "Add to home screen" or "Install app".</p>
+        <p class="meta">Put it on your phone: open the browser menu and choose \"Add to home screen\" or \"Install app\".</p>
         <button id="install-btn" class="btn small" type="button" hidden>Install</button>
       </div>
     </section>
