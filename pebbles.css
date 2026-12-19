@@ -1,4 +1,4 @@
-/* Pebbles. Warm paper and ink. Clay orange only for focus, selection, the caret and the Send button. */
+/* Pebbles. Warm paper and ink. Clay orange only for focus, selection, the caret, pins and the Send button. */
 :root {
   --paper: #F7F2E8;
   --card: #FFFDF8;
@@ -237,6 +237,21 @@ input, textarea { caret-color: var(--clay); }
 }
 .entry-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .confirm-text { color: var(--dim); font-size: 0.78rem; margin-right: 2px; }
+
+/* Pins: a small clay dot marks a pinned entry */
+.entry-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pin-mark { display: inline-flex; align-items: center; }
+.pin-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--clay);
+  flex: none;
+}
+.pinned-group { padding-bottom: 2px; }
+.pinned-heading { display: flex; align-items: center; gap: 6px; }
+.pinned-heading .pin-dot { width: 7px; height: 7px; }
 
 /* Words */
 .words {

@@ -121,7 +121,7 @@ test('parseExport skips bad lines and bad dates', function () {
   const parsed = L.parseExport([
     'garbage line',
     '2026-13-40T10:00 | bad date',
-    '2026-12-19T10:00 |   ',
+    '* 2026-12-19T10:00 |   ',
     '2026-12-19T10:00 | good',
     ''
   ].join('\n'));
@@ -244,7 +244,122 @@ test('from before skips today and hides when there is no old entry', function ()
 test('createEntry trims the text and keeps inner newlines', function () {
   const now = at(2026, 12, 19, 12, 34);
   const e = L.createEntry('  hi\r\nthere  ', now, 'fixed');
-  assert.deepStrictEqual(e, { id: 'fixed', text: 'hi\nthere', time: now.toISOString() });
+  assert.deepStrictEqual(e, { id: 'fixed', text: 'hi\nthere', time: now.toISOString(), pinnedAt: null });
+});
+
+// ---- Pins ----
+
+test('pin then unpin changes an entry and keeps it in the list', function () {
+  const now = at(2026, 12, 19, 12, 0);
+  let entries = [
+    entry('a', 'first', at(2026, 12, 19, 9, 0)),
+    entry('b', 'second', at(2026, 12, 19, 10, 0))
+  ];
+  entries = L.pinEntry(entries, 'a', now);
+  assert.strictEqual(L.isPinned(entries[0]), true);
+  assert.strictEqual(entries[0].pinnedAt, now.toISOString());
+  assert.strictEqual(L.isPinned(entries[1]), false);
+  assert.deepStrictEqual(L.pinnedEntries(entries).map(function (e) { return e.id; }), ['a']);
+  assert.strictEqual(entries.length, 2);
+
+  // Pinning an already pinned entry keeps its first pin time.
+  entries = L.pinEntry(entries, 'a', at(2026, 12, 19, 13, 0));
+  assert.strictEqual(entries[0].pinnedAt, now.toISOString());
+
+  entries = L.unpinEntry(entries, 'a');
+  assert.strictEqual(L.isPinned(entries[0]), false);
+  assert.strictEqual(entries[0].pinnedAt, null);
+  assert.strictEqual(entries[0].text, 'first');
+  assert.deepStrictEqual(L.pinnedEntries(entries), []);
+  assert.strictEqual(entries.length, 2);
+});
+
+test('pinned entries keep the order they were pinned in, oldest pin first', function () {
+  let entries = [
+    entry('a', 'alpha', at(2026, 12, 10, 9, 0)),
+    entry('b', 'beta', at(2026, 12, 18, 9, 0)),
+    entry('c', 'gamma', at(2026, 12, 12, 9, 0))
+  ];
+  entries = L.pinEntry(entries, 'c', at(2026, 12, 19, 9, 0));
+  entries = L.pinEntry(entries, 'a', at(2026, 12, 19, 9, 1));
+  entries = L.pinEntry(entries, 'b', at(2026, 12, 19, 9, 2));
+  assert.deepStrictEqual(L.pinnedEntries(entries).map(function (e) { return e.id; }), ['c', 'a', 'b']);
+  // The list itself still keeps time order for the day groups.
+  assert.deepStrictEqual(entries.map(function (e) { return e.id; }), ['a', 'b', 'c']);
+
+  entries = L.unpinEntry(entries, 'a');
+  assert.deepStrictEqual(L.pinnedEntries(entries).map(function (e) { return e.id; }), ['c', 'b']);
+});
+
+test('export marks pinned lines with * and import restores pins', function () {
+  let entries = [
+    entry('a', 'first line', at(2026, 12, 18, 8, 0)),
+    entry('b', 'second line\nwith two lines', at(2026, 12, 19, 10, 15)),
+    entry('c', 'third line', at(2026, 12, 20, 7, 45))
+  ];
+  entries = L.pinEntry(entries, 'c', at(2026, 12, 19, 9, 30));
+  entries = L.pinEntry(entries, 'a', at(2026, 12, 19, 9, 31));
+  const file = L.formatExport(entries);
+  assert.strictEqual(file, [
+    '* 2026-12-18T08:00 | first line',
+    '2026-12-19T10:15 | second line\\nwith two lines',
+    '* 2026-12-20T07:45 | third line',
+    ''
+  ].join('\n'));
+
+  const parsed = L.parseExport(file);
+  assert.strictEqual(parsed.length, 3);
+  assert.deepStrictEqual(L.pinnedEntries(parsed).map(function (e) { return e.text; }), ['first line', 'third line']);
+
+  const result = L.mergeImport([], parsed);
+  assert.strictEqual(result.added, 3);
+  assert.strictEqual(result.skipped, 0);
+  assert.deepStrictEqual(result.entries.map(function (e) { return e.text; }), ['first line', 'second line\nwith two lines', 'third line']);
+  assert.deepStrictEqual(result.entries.map(function (e) { return L.isPinned(e); }), [true, false, true]);
+  assert.deepStrictEqual(L.pinnedEntries(result.entries).map(function (e) { return e.text; }), ['first line', 'third line']);
+});
+
+test('old export files without the pin marker import as unpinned', function () {
+  const oldFile = '2026-12-18T08:00 | plain old entry\n2026-12-19T10:15 | another old entry\n';
+  const parsed = L.parseExport(oldFile);
+  assert.strictEqual(parsed.length, 2);
+  assert.strictEqual(L.isPinned(parsed[0]), false);
+  assert.strictEqual(parsed[0].pinnedAt, null);
+
+  const result = L.mergeImport([], parsed);
+  assert.strictEqual(result.added, 2);
+  assert.strictEqual(result.skipped, 0);
+  assert.strictEqual(L.pinnedEntries(result.entries).length, 0);
+  // Exporting plain entries writes no marker.
+  assert.ok(L.formatExport(result.entries).indexOf('* ') === -1);
+});
+
+test('importing the same pinned file twice adds nothing the second time', function () {
+  let entries = [
+    entry('a', 'pinned one', at(2026, 12, 18, 8, 0)),
+    entry('b', 'plain one', at(2026, 12, 19, 10, 0))
+  ];
+  entries = L.pinEntry(entries, 'a', at(2026, 12, 19, 9, 0));
+  const parsed = L.parseExport(L.formatExport(entries));
+
+  const first = L.mergeImport([], parsed);
+  assert.strictEqual(first.added, 2);
+  assert.strictEqual(first.skipped, 0);
+  assert.strictEqual(L.pinnedEntries(first.entries).length, 1);
+
+  const second = L.mergeImport(first.entries, parsed);
+  assert.strictEqual(second.added, 0);
+  assert.strictEqual(second.skipped, 2);
+  assert.strictEqual(second.entries.length, 2);
+  assert.strictEqual(L.pinnedEntries(second.entries).length, 1);
+});
+
+test('imported pins join after pins that are already in the list', function () {
+  const existing = L.pinEntry([entry('x', 'old pin', at(2026, 12, 1, 9, 0))], 'x', at(2026, 12, 19, 9, 0));
+  const parsed = L.parseExport('* 2026-12-05T09:00 | early entry\n* 2026-12-06T09:00 | later entry\n');
+  const result = L.mergeImport(existing, parsed);
+  assert.strictEqual(result.added, 2);
+  assert.deepStrictEqual(L.pinnedEntries(result.entries).map(function (e) { return e.text; }), ['old pin', 'early entry', 'later entry']);
 });
 
 // ---- Summary ----
