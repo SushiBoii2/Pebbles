@@ -313,6 +313,7 @@ input, textarea { caret-color: var(--clay); }
   font-weight: 600;
   letter-spacing: 0.06em;
   line-height: 1.2;
+  text-transform: uppercase;
 }
 .month-grid {
   display: grid;
