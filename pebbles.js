@@ -7,16 +7,13 @@ const $ = function (id) { return document.getElementById(id); };
 const textInput = $('entry-text');
 const sendBtn = $('send');
 const notice = $('notice');
-const yearAgoSection = $('year-ago-section');
-const yearAgoText = $('year-ago-text');
-const yearAgoMeta = $('year-ago-meta');
-const yearAgoNextBtn = $('year-ago-next');
 const beforeSection = $('before-section');
 const beforeText = $('before-text');
 const beforeMeta = $('before-meta');
 const shuffleBtn = $('shuffle');
 const daySection = $('day-section');
 const dayList = $('day-list');
+const dayMore = $('day-more');
 const searchInput = $('search');
 const clearSearchBtn = $('clear-search');
 const searchCount = $('search-count');
@@ -48,8 +45,7 @@ let lastExport = null;
 let confirmId = null;
 let editId = null;
 let beforeEntry = null;
-let yearAgo = { year: null, entries: [] };
-let yearAgoIndex = 0;
+let onThisDayIds = new Set();
 let focusAfterRender = null;
 let installPrompt = null;
 let viewYear = new Date().getFullYear();
@@ -190,40 +186,15 @@ wrap.appendChild(foot);
 return wrap;
 }
 // ---- Rendering ----
+// "From before" never repeats an entry shown in "On this day".
 function refreshBefore(excludeId) {
 const now = new Date();
 const stillInList = beforeEntry && entries.some(function (e) { return e.id === beforeEntry.id; }) &&
-!L.isFromToday(beforeEntry, now);
+!L.isFromToday(beforeEntry, now) && !onThisDayIds.has(beforeEntry.id);
 if (!excludeId && stillInList) return;
-const pick = L.pickFromBefore(entries, now, Math.random, excludeId || null);
+const pick = L.pickFromBefore(entries, now, Math.random, excludeId || null, onThisDayIds);
 if (pick) beforeEntry = pick;
-else if (!stillInList) beforeEntry = null;
-}
-// "A year ago today": the newest earlier year with an entry on this day and month.
-// Hides completely when there is none. Read only.
-function renderYearAgo() {
-yearAgo = L.yearAgoEntries(entries, new Date());
-if (!yearAgo.entries.length) {
-yearAgoIndex = 0;
-yearAgoSection.hidden = true;
-yearAgoText.textContent = '';
-yearAgoMeta.textContent = '';
-yearAgoNextBtn.hidden = true;
-return;
-}
-if (yearAgoIndex >= yearAgo.entries.length) yearAgoIndex = 0;
-const item = yearAgo.entries[yearAgoIndex];
-yearAgoSection.hidden = false;
-yearAgoText.textContent = item.text;
-yearAgoMeta.textContent = L.formatDayLong(new Date(item.time));
-yearAgoNextBtn.hidden = yearAgo.entries.length < 2;
-}
-function showNextYearAgo() {
-if (yearAgo.entries.length < 2) return;
-yearAgoIndex = L.nextEntryIndex(yearAgoIndex, yearAgo.entries.length);
-const item = yearAgo.entries[yearAgoIndex];
-yearAgoText.textContent = item.text;
-yearAgoMeta.textContent = L.formatDayLong(new Date(item.time));
+else beforeEntry = null;
 }
 function renderBefore() {
 refreshBefore(null);
@@ -236,15 +207,21 @@ beforeSection.hidden = false;
 beforeText.textContent = beforeEntry.text;
 beforeMeta.textContent = L.formatDayHeading(d) + ' ' + d.getFullYear() + ' at ' + L.formatTime(d);
 }
+// "On this day": entries from this day and month in earlier years, newest year first, up to 5.
+// Read only. The extra line says how many more there are. Hides when there is none.
 function renderOnThisDay() {
 const now = new Date();
-const list = L.onThisDay(entries, now);
-if (!list.length) {
+const result = L.onThisDay(entries, now, 5);
+onThisDayIds = new Set(result.entries.map(function (e) { return e.id; }));
+if (!result.entries.length) {
 daySection.hidden = true;
+dayList.textContent = '';
+dayMore.hidden = true;
+dayMore.textContent = '';
 return;
 }
 dayList.textContent = '';
-list.forEach(function (entry) {
+result.entries.forEach(function (entry) {
 const item = document.createElement('div');
 item.className = 'day-item';
 const text = document.createElement('p');
@@ -258,6 +235,9 @@ item.appendChild(text);
 item.appendChild(meta);
 dayList.appendChild(item);
 });
+const more = result.total - result.entries.length;
+dayMore.textContent = more > 0 ? 'and ' + more + ' more' : '';
+dayMore.hidden = more <= 0;
 daySection.hidden = false;
 }
 // One-line note under the search box when the thread shows a single day.
@@ -558,9 +538,8 @@ renderThread();
 }
 }
 function renderAll() {
-renderYearAgo();
-renderBefore();
 renderOnThisDay();
+renderBefore();
 renderThread();
 renderYear();
 renderWords();
@@ -771,7 +750,6 @@ e.preventDefault();
 onSend();
 }
 });
-yearAgoNextBtn.addEventListener('click', showNextYearAgo);
 shuffleBtn.addEventListener('click', function () {
 if (!beforeEntry) return;
 refreshBefore(beforeEntry.id);
