@@ -6,7 +6,11 @@
   <title>Pebbles</title>
   <meta name="description" content="A quiet, local-only notebook for small everyday things.">
   <meta name="color-scheme" content="light">
-  <link rel="icon" href="data:,">
+  <meta name="theme-color" content="#F7F2E8">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="pebbles.css">
 </head>
 <body>
@@ -76,6 +80,10 @@
         <label class="print-label" for="print-month">Print a month</label>
         <select id="print-month" class="select"></select>
         <button id="print-btn" class="btn" type="button">Print</button>
+      </div>
+      <div class="install-row">
+        <p class="meta">Put it on your phone: open the browser menu and choose "Add to home screen" or "Install app".</p>
+        <button id="install-btn" class="btn small" type="button" hidden>Install</button>
       </div>
     </section>
 

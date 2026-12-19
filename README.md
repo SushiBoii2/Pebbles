@@ -24,6 +24,7 @@ To run it from your computer, open `index.html` in a browser. No build step and 
 - Words: the top 12 words from the last 30 days. Small and common words are skipped.
 - Search: filters the thread by text. It ignores case and shows how many entries match.
 - Export and Import: keep a backup and restore it on another browser.
+- Install and offline: open the browser menu and choose **Add to home screen** or **Install app**. After the first visit, Pebbles also opens without a network connection.
 
 ## Back up with export
 
@@ -48,13 +49,23 @@ Example:
 2026-12-20T18:30 | line one\nline two
 ```
 
+## Install and offline
+
+Pebbles can be installed from the browser. On a phone, open the browser menu and choose **Add to home screen** or **Install app**. Where the browser offers an install prompt, a small **Install** button also appears in the "Your data" card.
+
+A service worker (`sw.js`) keeps the app shell in a local cache so the page opens offline. Your entries stay in `localStorage`. The service worker never caches or touches your entries, and it never caches other sites.
+
+### Updates and the cache version
+
+`sw.js` starts with `const CACHE_VERSION = 'pebbles-v1';`. When you change any app shell file, bump that value (for example to `'pebbles-v2'`). On the next visit the browser downloads the new worker. It activates at once (`skipWaiting` and `clients.claim`), deletes old `pebbles-*` caches, and the next load gets the new files. GitHub Pages serves files with normal caching (about 10 minutes), so a second visit picks up the new service worker.
+
 ## Run the tests
 
 ```sh
 node test.js
 ```
 
-No dependencies. The tests cover export and import, pins, the word count, search, and day grouping.
+No dependencies. The tests cover export and import, pins, the word count, search, day grouping, print months, the manifest and the app shell files.
 
 ## Files
 
@@ -62,6 +73,10 @@ No dependencies. The tests cover export and import, pins, the word count, search
 - `pebbles.css`: the look
 - `pebbles.js`: storage and page logic
 - `logic.js`: pure logic, shared by the page and the tests
+- `sw.js`: service worker for offline use
+- `manifest.webmanifest`: app name, colours and icons
+- `icons/`: app icons (made by `tools/make-icons.js`)
+- `tools/make-icons.js`: icon generator, Node built-ins only (`node tools/make-icons.js`)
 - `test.js`: Node tests
 
 ## License
