@@ -438,6 +438,107 @@
     return JSON.stringify({ entries: entries, lastExport: cleanBackup(lastExport) });
   }
 
+  // ---- Year at a glance: day counts, years, month grids ----
+
+  // Number of entries per local day key, like { '2026-12-19': 3 }.
+  function dayCounts(entries) {
+    const counts = {};
+    for (let i = 0; i < entries.length; i++) {
+      const t = toMs(entries[i].time);
+      if (isNaN(t)) continue;
+      const key = dayKey(new Date(t));
+      counts[key] = (counts[key] || 0) + 1;
+    }
+    return counts;
+  }
+
+  // Years that have at least one entry, oldest first.
+  function yearsWithEntries(entries) {
+    const seen = new Set();
+    for (let i = 0; i < entries.length; i++) {
+      const t = toMs(entries[i].time);
+      if (isNaN(t)) continue;
+      seen.add(new Date(t).getFullYear());
+    }
+    const list = [];
+    seen.forEach(function (y) { list.push(y); });
+    list.sort(function (a, b) { return a - b; });
+    return list;
+  }
+
+  // Read a local day key like "2026-12-19" back into a Date. Bad keys give null.
+  function parseDayKey(key) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key));
+    if (!m) return null;
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    const d = new Date(year, month - 1, day);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
+    return d;
+  }
+
+  // One month as whole week rows of 7 slots. Blank slots are null.
+  // Each day slot is { day, key, isToday, isFuture }. month is 1 to 12.
+  function monthGrid(year, month, now) {
+    const y = Math.floor(Number(year));
+    const mo = Math.floor(Number(month));
+    const n = now === undefined ? new Date() : (now instanceof Date ? now : new Date(toMs(now)));
+    const todayKey = dayKey(n);
+    const first = new Date(y, mo - 1, 1);
+    const firstWeekday = first.getDay();
+    const daysInMonth = new Date(y, mo, 0).getDate();
+    const prefix = String(y) + '-' + pad2(mo) + '-';
+    const slots = [];
+    for (let i = 0; i < firstWeekday; i++) slots.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      const key = prefix + pad2(d);
+      slots.push({ day: d, key: key, isToday: key === todayKey, isFuture: key > todayKey });
+    }
+    while (slots.length % 7 !== 0) slots.push(null);
+    const weeks = [];
+    for (let i = 0; i < slots.length; i += 7) weeks.push(slots.slice(i, i + 7));
+    return {
+      year: y,
+      month: mo,
+      firstWeekday: firstWeekday,
+      daysInMonth: daysInMonth,
+      rows: weeks.length,
+      weeks: weeks
+    };
+  }
+
+  // Full day label, like "Sat 19 Dec 2026". Accepts a day key, a Date or a time value.
+  function formatDayLong(value) {
+    let d = null;
+    if (typeof value === 'string') d = parseDayKey(value);
+    if (!d) d = value instanceof Date ? value : new Date(toMs(value));
+    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+  }
+
+  // Plain word for a count: "1 pebble", "3 pebbles", "0 pebbles".
+  function pebbleCount(count) {
+    const c = Math.max(0, Math.floor(Number(count) || 0));
+    return c === 1 ? '1 pebble' : c + ' pebbles';
+  }
+
+  // Line for a day, like "Sat 19 Dec 2026, 3 pebbles".
+  function daySummary(key, count) {
+    const d = parseDayKey(key);
+    if (!d) return '';
+    return formatDayLong(d) + ', ' + pebbleCount(count);
+  }
+
+  // Filter line for a day, like "showing Sat 19 Dec". Adds the year when it is not this year.
+  function dayFilterLabel(key, now) {
+    const d = parseDayKey(key);
+    if (!d) return '';
+    const n = now === undefined ? new Date() : (now instanceof Date ? now : new Date(toMs(now)));
+    let text = 'showing ' + WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
+    if (d.getFullYear() !== n.getFullYear()) text += ' ' + d.getFullYear();
+    return text;
+  }
+
   return {
     DAY_MS: DAY_MS,
     STOP_WORDS: STOP_WORDS,
@@ -470,6 +571,13 @@
     groupByDay: groupByDay,
     onThisDay: onThisDay,
     isFromToday: isFromToday,
-    pickFromBefore: pickFromBefore
+    pickFromBefore: pickFromBefore,
+    dayCounts: dayCounts,
+    yearsWithEntries: yearsWithEntries,
+    monthGrid: monthGrid,
+    formatDayLong: formatDayLong,
+    pebbleCount: pebbleCount,
+    daySummary: daySummary,
+    dayFilterLabel: dayFilterLabel
   };
 });
