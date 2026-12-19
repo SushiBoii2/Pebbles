@@ -1,0 +1,338 @@
+      focusAfterRender = null;
+      if (target) {
+        target.focus();
+        if (target.tagName === 'TEXTAREA' && typeof target.setSelectionRange === 'function') {
+          const end = target.value.length;
+          target.setSelectionRange(end, end);
+        }
+      }
+    }
+  }
+
+  function renderWords() {
+    const list = L.topWords(entries, new Date(), 12);
+    wordsEl.textContent = '';
+    list.forEach(function (item) {
+      const li = document.createElement('li');
+      const word = document.createElement('button');
+      word.type = 'button';
+      word.className = 'word-btn';
+      word.dataset.word = item.word;
+      word.textContent = item.word;
+      word.setAttribute('aria-label', 'search for ' + item.word);
+      const count = document.createElement('span');
+      count.className = 'count';
+      count.textContent = item.count;
+      li.appendChild(word);
+      li.appendChild(count);
+      wordsEl.appendChild(li);
+    });
+    wordsEl.hidden = list.length === 0;
+    wordsEmpty.hidden = list.length > 0;
+    syncWordButtons();
+  }
+
+  // Highlight the word button that matches the search box exactly.
+  function syncWordButtons() {
+    wordsEl.querySelectorAll('.word-btn').forEach(function (btn) {
+      const active = L.isActiveWord(searchInput.value, btn.dataset.word);
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  // Tapping a word puts it in the search box; tapping it again clears the search.
+  function onWordClick(word) {
+    const next = L.wordSearch(searchInput.value, word);
+    searchInput.value = next;
+    confirmId = null;
+    syncWordButtons();
+    renderThread();
+    if (next) {
+      const panel = threadEl.closest('section');
+      if (panel) {
+        const r = panel.getBoundingClientRect();
+        if (r.top > window.innerHeight - 120 || r.bottom < 80) {
+          panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    }
+  }
+
+  // Month picker: only months with entries, newest first.
+  function renderPrintOptions() {
+    const months = L.monthsWithEntries(entries);
+    const keep = printMonth.value;
+    printMonth.textContent = '';
+    months.forEach(function (m) {
+      const opt = document.createElement('option');
+      opt.value = m.key;
+      opt.textContent = m.label;
+      printMonth.appendChild(opt);
+    });
+    if (months.some(function (m) { return m.key === keep; })) printMonth.value = keep;
+    const hasMonths = months.length > 0;
+    printMonth.disabled = !hasMonths;
+    printBtn.disabled = !hasMonths;
+  }
+
+  // Build the sheet that the browser prints. Only this sheet shows in print.
+  function buildPrintSheet(key) {
+    const list = L.entriesForMonth(entries, key);
+    printSheet.textContent = '';
+
+    const head = document.createElement('header');
+    head.className = 'print-head';
+    const title = document.createElement('h1');
+    title.className = 'print-title';
+    title.textContent = 'Pebbles';
+    const month = document.createElement('p');
+    month.className = 'print-month';
+    month.textContent = L.monthLabel(key);
+    head.appendChild(title);
+    head.appendChild(month);
+    printSheet.appendChild(head);
+
+    L.groupByDay(list).forEach(function (group) {
+      const section = document.createElement('section');
+      section.className = 'print-day';
+      const h = document.createElement('h2');
+      h.className = 'print-day-heading';
+      h.textContent = group.heading;
+      section.appendChild(h);
+      group.entries.forEach(function (entry) {
+        const article = document.createElement('article');
+        article.className = 'print-entry';
+        const meta = document.createElement('div');
+        meta.className = 'print-entry-meta';
+        const time = document.createElement('span');
+        time.className = 'print-time';
+        time.textContent = L.formatTime(entry.time);
+        meta.appendChild(time);
+        if (L.isPinned(entry)) {
+          const pin = document.createElement('span');
+          pin.className = 'print-pin';
+          const dot = document.createElement('span');
+          dot.className = 'print-pin-dot';
+          dot.setAttribute('aria-hidden', 'true');
+          pin.appendChild(dot);
+          pin.appendChild(document.createTextNode('pinned'));
+          meta.appendChild(pin);
+        }
+        const text = document.createElement('p');
+        text.className = 'print-entry-text';
+        text.textContent = entry.text;
+        article.appendChild(meta);
+        article.appendChild(text);
+        section.appendChild(article);
+      });
+      printSheet.appendChild(section);
+    });
+  }
+
+  // Last backup line, and a gentle nudge only when there are entries and no recent backup.
+  function renderBackup() {
+    const state = L.backupLines(lastExport, entries.length, new Date());
+    backupLine.textContent = state.line;
+    backupNudge.textContent = state.nudge;
+    backupNudge.hidden = !state.nudge;
+  }
+
+  // ---- Your year ----
+
+  function monthKeyFor(year, month) {
+    return year + '-' + String(month).padStart(2, '0');
+  }
+
+  // Update the line above the grids for one day.
+  function showDayLine(key) {
+    activeDayKey = key;
+    yearLine.textContent = L.daySummary(key, countsByDay[key] || 0);
+  }
+
+  // Roving tabindex: one tab stop per month, on the chosen day.
+  function setRoving(gridEl, target) {
+    gridEl.querySelectorAll('.cal-day').forEach(function (b) {
+      b.tabIndex = b === target ? 0 : -1;
+    });
+    if (gridEl.dataset.month) rovingDay.set(gridEl.dataset.month, Number(target.dataset.day));
+  }
+
+  function renderYear() {
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    if (viewYear > currentYear) viewYear = currentYear;
+    countsByDay = L.dayCounts(entries);
+    const years = L.yearsWithEntries(entries);
+    const earlier = years.filter(function (y) { return y < viewYear; });
+    prevYearBtn.disabled = earlier.length === 0;
+    nextYearBtn.disabled = viewYear >= currentYear;
+    yearNumber.textContent = String(viewYear);
+
+    // Keep keyboard focus on the same square when the grid is rebuilt.
+    const focused = document.activeElement && document.activeElement.classList &&
+      document.activeElement.classList.contains('cal-day') ? document.activeElement.dataset.key : null;
+
+    if (!activeDayKey || Number(activeDayKey.slice(0, 4)) !== viewYear) {
+      if (viewYear === currentYear) {
+        activeDayKey = L.dayKey(now);
+      } else {
+        const firstWith = Object.keys(countsByDay).filter(function (k) {
+          return Number(k.slice(0, 4)) === viewYear;
+        }).sort()[0];
+        activeDayKey = firstWith || (viewYear + '-01-01');
+      }
+    }
+
+    const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    yearGrid.textContent = '';
+    for (let m = 1; m <= 12; m++) {
+      const grid = L.monthGrid(viewYear, m, now);
+      const mKey = monthKeyFor(viewYear, m);
+      const monthEl = document.createElement('div');
+      monthEl.className = 'month';
+      const label = document.createElement('p');
+      label.className = 'month-label';
+      label.setAttribute('aria-hidden', 'true');
+      label.textContent = MONTH_SHORT[m - 1];
+      monthEl.appendChild(label);
+      const cellsEl = document.createElement('div');
+      cellsEl.className = 'month-grid';
+      cellsEl.dataset.month = mKey;
+      cellsEl.dataset.days = String(grid.daysInMonth);
+      cellsEl.setAttribute('role', 'group');
+      cellsEl.setAttribute('aria-label', L.monthLabel(mKey));
+
+      let rove = rovingDay.get(mKey);
+      if (!rove || rove > grid.daysInMonth) {
+        rove = 1;
+        grid.weeks.forEach(function (week) {
+          week.forEach(function (cell) { if (cell && cell.isToday) rove = cell.day; });
+        });
+        rovingDay.set(mKey, rove);
+      }
+
+      grid.weeks.forEach(function (week) {
+        week.forEach(function (cell) {
+          if (!cell) {
+            const blank = document.createElement('span');
+            blank.className = 'cal-blank';
+            blank.setAttribute('aria-hidden', 'true');
+            cellsEl.appendChild(blank);
+            return;
+          }
+          const count = countsByDay[cell.key] || 0;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'cal-day' +
+            (cell.isFuture ? ' is-future' : count === 0 ? ' is-none' : count === 1 ? ' is-one' : ' is-many') +
+            (cell.isToday ? ' is-today' : '');
+          b.dataset.key = cell.key;
+          b.dataset.day = String(cell.day);
+          b.tabIndex = cell.day === rove ? 0 : -1;
+          b.setAttribute('aria-label', L.daySummary(cell.key, count));
+          cellsEl.appendChild(b);
+        });
+      });
+      monthEl.appendChild(cellsEl);
+      yearGrid.appendChild(monthEl);
+    }
+
+    if (activeDayKey) showDayLine(activeDayKey);
+
+    if (focused) {
+      const again = yearGrid.querySelector('.cal-day[data-key="' + focused + '"]');
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
+
+  function selectDay(btn) {
+    showDayLine(btn.dataset.key);
+    const gridEl = btn.closest('.month-grid');
+    if (gridEl) setRoving(gridEl, btn);
+    if ((countsByDay[btn.dataset.key] || 0) > 0) {
+      filterDay = btn.dataset.key;
+      renderThread();
+    }
+  }
+
+  function renderAll() {
+    renderOnThisDay();
+    renderBefore();
+    renderThread();
+    renderYear();
+    renderWords();
+    renderPrintOptions();
+    renderBackup();
+  }
+
+  // ---- Actions ----
+
+  function focusEditButton(id) {
+    const esc = window.CSS && CSS.escape ? CSS.escape(id) : id;
+    const target = threadEl.querySelector('.entry[data-id="' + esc + '"] [data-action="edit"]');
+    if (target) target.focus();
+  }
+
+  // Start editing one entry. Starting another edit cancels the first.
+  function startEdit(id) {
+    if (!entries.some(function (e) { return e.id === id; })) return;
+    editId = id;
+    confirmId = null;
+    setNotice(notice, '');
+    focusAfterRender = 'edit-box';
+    renderThread();
+  }
+
+  function editBoxFor(id) {
+    const esc = window.CSS && CSS.escape ? CSS.escape(id) : id;
+    return threadEl.querySelector('textarea[data-edit-id="' + esc + '"]');
+  }
+
+  function saveEdit(id, refocus) {
+    const box = editBoxFor(id);
+    if (!box) return;
+    const result = L.editEntry(entries, id, box.value);
+    if (!result.changed) {
+      const clean = String(box.value).replace(/\r\n?/g, '\n').trim();
+      if (!clean) {
+        // Empty text cannot be saved. Keep the box open.
+        setNotice(notice, 'Write something first.');
+        box.focus();
+        return;
+      }
+      // Same words as before: close the box with no change.
+      editId = null;
+      renderThread();
+      if (refocus) focusEditButton(id);
+      return;
+    }
+    if (!saveState(result.entries, lastExport)) {
+      // Same plain storage message as the write box. Keep the box open.
+      setNotice(notice, 'Could not save. Browser storage is full or blocked. Your text is still in the box.', true);
+      box.focus();
+      return;
+    }
+    entries = result.entries;
+    editId = null;
+    setNotice(notice, '');
+    renderAll();
+    if (refocus) focusEditButton(id);
+  }
+
+  function cancelEdit(id, refocus) {
+    if (editId !== id) return;
+    editId = null;
+    renderThread();
+    if (refocus) focusEditButton(id);
+  }
+
+  function onSend() {
+    const clean = textInput.value.replace(/\r\n?/g, '\n').trim();
+    if (!clean) {
+      setNotice(notice, 'Write something first.');
+      textInput.focus();
+      return;
+    }
+    const entry = L.createEntry(clean, new Date());
+    const next = entries.concat(entry).sort(function (a, b) {
