@@ -1,0 +1,228 @@
+  assert.deepStrictEqual(L.backupLines(null, 2, now), { line: 'No backup yet', nudge: 'It is a good day to save a copy.' });
+  assert.deepStrictEqual(L.backupLines({}, 2, now), { line: 'No backup yet', nudge: 'It is a good day to save a copy.' });
+  assert.deepStrictEqual(L.backupLines({ at: 'not a date', count: 1 }, 2, now), { line: 'No backup yet', nudge: 'It is a good day to save a copy.' });
+  assert.deepStrictEqual(L.backupLines({ at: at(2026, 11, 1, 9, 0).toISOString(), count: 0 }, 0, now), { line: 'Last backup: 49 days ago', nudge: '' });
+});
+
+test('nudge starts at exactly 30 days, not at 29', function () {
+  const now = at(2026, 12, 20, 12, 0);
+  const day29 = L.backupLines({ at: at(2026, 11, 21, 12, 0).toISOString(), count: 1 }, 1, now);
+  assert.deepStrictEqual(day29, { line: 'Last backup: 29 days ago', nudge: '' });
+  const day30 = L.backupLines({ at: at(2026, 11, 20, 12, 0).toISOString(), count: 1 }, 1, now);
+  assert.deepStrictEqual(day30, { line: 'Last backup: 30 days ago', nudge: 'It is a good day to save a copy.' });
+  const sameDay = L.backupLines({ at: at(2026, 12, 20, 0, 5).toISOString(), count: 1 }, 1, at(2026, 12, 20, 23, 55));
+  assert.deepStrictEqual(sameDay, { line: 'Last backup: today', nudge: '' });
+});
+
+test('nudge is gone right after an export', function () {
+  const now = at(2026, 12, 20, 12, 0);
+  const old = { at: at(2026, 10, 1, 9, 0).toISOString(), count: 2 };
+  const before = L.backupLines(old, 2, now);
+  assert.strictEqual(before.line, 'Last backup: 80 days ago');
+  assert.strictEqual(before.nudge, 'It is a good day to save a copy.');
+  const after = L.backupLines({ at: now.toISOString(), count: 2 }, 2, now);
+  assert.deepStrictEqual(after, { line: 'Last backup: today', nudge: '' });
+});
+
+test('old saved data without a backup record still loads', function () {
+  const oldRaw = JSON.stringify([
+    entry('b', 'second old entry', at(2026, 12, 19, 10, 0)),
+    entry('a', 'first old entry', at(2026, 12, 18, 9, 0))
+  ]);
+  const oldData = L.parseStored(oldRaw);
+  assert.strictEqual(oldData.blocked, false);
+  assert.deepStrictEqual(oldData.entries.map(function (e) { return e.text; }), ['first old entry', 'second old entry']);
+  assert.strictEqual(oldData.lastExport, null);
+  assert.strictEqual(L.backupLines(oldData.lastExport, oldData.entries.length, at(2026, 12, 20, 12, 0)).line, 'No backup yet');
+
+  const noRecord = L.parseStored(JSON.stringify({ entries: [entry('x', 'kept', at(2026, 12, 19, 9, 0))] }));
+  assert.strictEqual(noRecord.entries.length, 1);
+  assert.strictEqual(noRecord.lastExport, null);
+
+  const savedAt = at(2026, 12, 20, 11, 0);
+  const again = L.parseStored(L.formatStored(oldData.entries, { at: savedAt, count: 2 }));
+  assert.strictEqual(again.entries.length, 2);
+  assert.deepStrictEqual(again.lastExport, { at: savedAt.toISOString(), count: 2 });
+
+  assert.strictEqual(L.parseStored('{oops').blocked, true);
+  assert.strictEqual(L.parseStored(null).blocked, false);
+});
+
+test('day counts group entries by local day key', function () {
+  const entries = [
+    entry('a', 'one', at(2026, 12, 18, 9, 0)),
+    entry('b', 'two', at(2026, 12, 19, 8, 0)),
+    entry('c', 'three', at(2026, 12, 19, 12, 0)),
+    entry('d', 'four', at(2026, 12, 19, 23, 59)),
+    entry('e', 'five', at(2026, 12, 20, 0, 0)),
+    { id: 'bad', text: 'bad time', time: 'not a date' }
+  ];
+  assert.deepStrictEqual(L.dayCounts(entries), {
+    '2026-12-18': 1,
+    '2026-12-19': 3,
+    '2026-12-20': 1
+  });
+  assert.deepStrictEqual(L.dayCounts([]), {});
+});
+
+test('year list is oldest first and splits at the year edge', function () {
+  const entries = [
+    entry('a', 'new year late', at(2026, 1, 1, 0, 0)),
+    entry('b', 'old year last minute', at(2025, 12, 31, 23, 59)),
+    entry('c', 'middle', at(2024, 6, 15, 12, 0)),
+    entry('d', 'later again', at(2026, 12, 19, 9, 0)),
+    entry('e', 'earliest', at(2024, 1, 1, 0, 0)),
+    { id: 'bad', text: 'bad time', time: '' }
+  ];
+  assert.deepStrictEqual(L.yearsWithEntries(entries), [2024, 2025, 2026]);
+  assert.deepStrictEqual(L.yearsWithEntries([]), []);
+});
+
+test('February in a leap year has 29 days and starts on the right weekday', function () {
+  const grid = L.monthGrid(2028, 2, at(2028, 2, 10, 12, 0));
+  assert.strictEqual(grid.year, 2028);
+  assert.strictEqual(grid.month, 2);
+  assert.strictEqual(grid.firstWeekday, 2); // 1 Feb 2028 is a Tuesday
+  assert.strictEqual(grid.daysInMonth, 29);
+  assert.strictEqual(grid.rows, 5);
+  assert.strictEqual(grid.weeks[0][0], null);
+  assert.strictEqual(grid.weeks[0][1], null);
+  assert.strictEqual(grid.weeks[0][2].day, 1);
+  const days = grid.weeks.flat().filter(Boolean);
+  assert.strictEqual(days.length, 29);
+  assert.strictEqual(days[28].day, 29);
+  assert.strictEqual(days[28].key, '2028-02-29');
+  assert.strictEqual(grid.weeks.every(function (w) { return w.length === 7; }), true);
+});
+
+test('a month starting on Sunday has no leading blank, one starting on Monday has one', function () {
+  const feb = L.monthGrid(2026, 2, at(2026, 2, 10, 12, 0));
+  assert.strictEqual(feb.firstWeekday, 0); // 1 Feb 2026 is a Sunday
+  assert.strictEqual(feb.weeks[0][0].day, 1);
+  assert.strictEqual(feb.weeks[0][6].day, 7);
+
+  const jun = L.monthGrid(2026, 6, at(2026, 6, 10, 12, 0));
+  assert.strictEqual(jun.firstWeekday, 1); // 1 Jun 2026 is a Monday
+  assert.strictEqual(jun.weeks[0][0], null);
+  assert.strictEqual(jun.weeks[0][1].day, 1);
+  assert.strictEqual(jun.weeks[0][6].day, 6);
+});
+
+test('month grids use whole week rows, from 4 up to 6', function () {
+  const feb = L.monthGrid(2026, 2, at(2026, 12, 19, 12, 0));
+  assert.strictEqual(feb.rows, 4);
+  assert.strictEqual(feb.weeks.length, 4);
+  const aug = L.monthGrid(2026, 8, at(2026, 12, 19, 12, 0));
+  assert.strictEqual(aug.firstWeekday, 6);
+  assert.strictEqual(aug.rows, 6);
+  assert.strictEqual(aug.weeks[4][6].day, 29);
+  assert.strictEqual(aug.weeks[5][0].day, 30);
+  assert.strictEqual(aug.weeks[5][1].day, 31);
+  assert.strictEqual(aug.weeks[5][2], null);
+  for (let m = 1; m <= 12; m++) {
+    const g = L.monthGrid(2026, m, at(2026, 12, 19, 12, 0));
+    assert.strictEqual(g.weeks.every(function (w) { return w.length === 7; }), true);
+    assert.strictEqual(g.weeks.flat().filter(Boolean).length, g.daysInMonth);
+    assert.strictEqual(g.weeks[0].slice(0, g.firstWeekday).every(function (c) { return c === null; }), true);
+  }
+});
+
+test('today is marked in its month grid and later days are future', function () {
+  const now = at(2026, 12, 19, 12, 0);
+  const grid = L.monthGrid(2026, 12, now);
+  const cells = grid.weeks.flat().filter(Boolean);
+  const todays = cells.filter(function (c) { return c.isToday; });
+  assert.strictEqual(todays.length, 1);
+  assert.strictEqual(todays[0].day, 19);
+  assert.strictEqual(todays[0].key, '2026-12-19');
+  assert.strictEqual(todays[0].isFuture, false);
+  cells.forEach(function (c) {
+    assert.strictEqual(c.isFuture, c.day > 19, 'future flag for day ' + c.day);
+  });
+  const other = L.monthGrid(2026, 11, now).weeks.flat().filter(Boolean);
+  assert.strictEqual(other.some(function (c) { return c.isToday; }), false);
+  assert.strictEqual(other.every(function (c) { return c.isFuture === false; }), true);
+  const later = L.monthGrid(2026, 12, at(2025, 12, 19, 12, 0)).weeks.flat().filter(Boolean);
+  assert.strictEqual(later.some(function (c) { return c.isToday; }), false);
+  assert.strictEqual(later.every(function (c) { return c.isFuture; }), true);
+});
+
+test('day summary and filter line use plain English', function () {
+  assert.strictEqual(L.daySummary('2026-12-19', 3), 'Sat 19 Dec 2026, 3 pebbles');
+  assert.strictEqual(L.daySummary('2026-12-19', 1), 'Sat 19 Dec 2026, 1 pebble');
+  assert.strictEqual(L.daySummary('2026-12-19', 0), 'Sat 19 Dec 2026, 0 pebbles');
+  assert.strictEqual(L.daySummary('bad', 3), '');
+  const now = at(2026, 12, 19, 12, 0);
+  assert.strictEqual(L.dayFilterLabel('2026-12-19', now), 'showing Sat 19 Dec');
+  assert.strictEqual(L.dayFilterLabel('2024-12-19', now), 'showing Thu 19 Dec 2024');
+});
+
+test('editEntry changes only the text and keeps date, pin and place', function () {
+  const entries = [
+    entry('a', 'first', at(2026, 12, 18, 8, 0)),
+    L.pinEntry([entry('b', 'second', at(2026, 12, 19, 10, 12))], 'b', at(2026, 12, 19, 9, 0))[0],
+    entry('c', 'third', at(2026, 12, 20, 7, 45))
+  ];
+  const result = L.editEntry(entries, 'b', 'second, fixed');
+  assert.strictEqual(result.changed, true);
+  assert.deepStrictEqual(result.entries.map(function (e) { return e.id; }), ['a', 'b', 'c']);
+  assert.deepStrictEqual(result.entries.map(function (e) { return e.text; }), ['first', 'second, fixed', 'third']);
+  assert.strictEqual(result.entries[1].time, entries[1].time);
+  assert.strictEqual(result.entries[1].pinnedAt, entries[1].pinnedAt);
+  assert.strictEqual(L.isPinned(result.entries[1]), true);
+  assert.deepStrictEqual(result.entries.map(function (e) { return e.time; }), entries.map(function (e) { return e.time; }));
+  assert.strictEqual(entries[1].text, 'second');
+});
+
+test('editEntry trims text like a new entry and rejects empty text', function () {
+  const entries = [
+    entry('a', 'one', at(2026, 12, 18, 8, 0)),
+    entry('b', 'two', at(2026, 12, 19, 10, 0))
+  ];
+  const lined = L.editEntry(entries, 'a', '  hi\r\nthere  ');
+  assert.strictEqual(lined.changed, true);
+  assert.strictEqual(lined.entries[0].text, 'hi\nthere');
+
+  ['', '   ', '\n\t  '].forEach(function (blank) {
+    const r = L.editEntry(entries, 'a', blank);
+    assert.strictEqual(r.changed, false, 'empty text must not save: ' + JSON.stringify(blank));
+    assert.deepStrictEqual(r.entries, entries);
+  });
+
+  const same = L.editEntry(entries, 'a', '  one  ');
+  assert.strictEqual(same.changed, false);
+  assert.deepStrictEqual(same.entries, entries);
+});
+
+test('editEntry with an unknown id leaves the list unchanged', function () {
+  const entries = [
+    entry('a', 'one', at(2026, 12, 18, 8, 0)),
+    entry('b', 'two', at(2026, 12, 19, 10, 0))
+  ];
+  const result = L.editEntry(entries, 'missing', 'new words');
+  assert.strictEqual(result.changed, false);
+  assert.deepStrictEqual(result.entries, entries);
+  assert.strictEqual(result.entries[0].text, 'one');
+  assert.strictEqual(result.entries[1].text, 'two');
+});
+
+test('export after an edit shows the new words', function () {
+  const entries = [
+    entry('a', 'before words', at(2026, 12, 18, 8, 0)),
+    entry('b', 'other words', at(2026, 12, 19, 10, 15))
+  ];
+  const edited = L.editEntry(entries, 'a', '  after\nwords  ');
+  const text = L.formatExport(edited.entries);
+  assert.strictEqual(text, '2026-12-18T08:00 | after\\nwords\n2026-12-19T10:15 | other words\n');
+  assert.ok(text.indexOf('before words') === -1);
+  let pinned = L.pinEntry(entries, 'b', at(2026, 12, 19, 9, 0));
+  pinned = L.editEntry(pinned, 'b', 'new pinned words').entries;
+  assert.ok(L.formatExport(pinned).indexOf('* 2026-12-19T10:15 | new pinned words') !== -1);
+});
+
+require('./test-on-this-day.js')({ test: test, at: at, entry: entry });
+require('./test-words.js')({ test: test, at: at, entry: entry });
+
+console.log('');
+console.log(passed + ' passed, ' + failed + ' failed');
+if (failed > 0) process.exit(1);

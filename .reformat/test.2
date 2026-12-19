@@ -1,0 +1,219 @@
+  assert.deepStrictEqual(entries.map(function (e) { return e.id; }), ['a', 'b', 'c']);
+
+  entries = L.unpinEntry(entries, 'a');
+  assert.deepStrictEqual(L.pinnedEntries(entries).map(function (e) { return e.id; }), ['c', 'b']);
+});
+
+test('export marks pinned lines with * and import restores pins', function () {
+  let entries = [
+    entry('a', 'first line', at(2026, 12, 18, 8, 0)),
+    entry('b', 'second line\nwith two lines', at(2026, 12, 19, 10, 15)),
+    entry('c', 'third line', at(2026, 12, 20, 7, 45))
+  ];
+  entries = L.pinEntry(entries, 'c', at(2026, 12, 19, 9, 30));
+  entries = L.pinEntry(entries, 'a', at(2026, 12, 19, 9, 31));
+  const file = L.formatExport(entries);
+  assert.strictEqual(file, [
+    '* 2026-12-18T08:00 | first line',
+    '2026-12-19T10:15 | second line\\nwith two lines',
+    '* 2026-12-20T07:45 | third line',
+    ''
+  ].join('\n'));
+
+  const parsed = L.parseExport(file);
+  assert.strictEqual(parsed.length, 3);
+  assert.deepStrictEqual(L.pinnedEntries(parsed).map(function (e) { return e.text; }), ['first line', 'third line']);
+
+  const result = L.mergeImport([], parsed);
+  assert.strictEqual(result.added, 3);
+  assert.strictEqual(result.skipped, 0);
+  assert.deepStrictEqual(result.entries.map(function (e) { return e.text; }), ['first line', 'second line\nwith two lines', 'third line']);
+  assert.deepStrictEqual(result.entries.map(function (e) { return L.isPinned(e); }), [true, false, true]);
+  assert.deepStrictEqual(L.pinnedEntries(result.entries).map(function (e) { return e.text; }), ['first line', 'third line']);
+});
+
+test('old export files without the pin marker import as unpinned', function () {
+  const oldFile = '2026-12-18T08:00 | plain old entry\n2026-12-19T10:15 | another old entry\n';
+  const parsed = L.parseExport(oldFile);
+  assert.strictEqual(parsed.length, 2);
+  assert.strictEqual(L.isPinned(parsed[0]), false);
+  assert.strictEqual(parsed[0].pinnedAt, null);
+
+  const result = L.mergeImport([], parsed);
+  assert.strictEqual(result.added, 2);
+  assert.strictEqual(result.skipped, 0);
+  assert.strictEqual(L.pinnedEntries(result.entries).length, 0);
+  assert.ok(L.formatExport(result.entries).indexOf('* ') === -1);
+});
+
+test('importing the same pinned file twice adds nothing the second time', function () {
+  let entries = [
+    entry('a', 'pinned one', at(2026, 12, 18, 8, 0)),
+    entry('b', 'plain one', at(2026, 12, 19, 10, 0))
+  ];
+  entries = L.pinEntry(entries, 'a', at(2026, 12, 19, 9, 0));
+  const parsed = L.parseExport(L.formatExport(entries));
+
+  const first = L.mergeImport([], parsed);
+  assert.strictEqual(first.added, 2);
+  assert.strictEqual(first.skipped, 0);
+  assert.strictEqual(L.pinnedEntries(first.entries).length, 1);
+
+  const second = L.mergeImport(first.entries, parsed);
+  assert.strictEqual(second.added, 0);
+  assert.strictEqual(second.skipped, 2);
+  assert.strictEqual(second.entries.length, 2);
+  assert.strictEqual(L.pinnedEntries(second.entries).length, 1);
+});
+
+test('imported pins join after pins that are already in the list', function () {
+  const existing = L.pinEntry([entry('x', 'old pin', at(2026, 12, 1, 9, 0))], 'x', at(2026, 12, 19, 9, 0));
+  const parsed = L.parseExport('* 2026-12-05T09:00 | early entry\n* 2026-12-06T09:00 | later entry\n');
+  const result = L.mergeImport(existing, parsed);
+  assert.strictEqual(result.added, 2);
+  assert.deepStrictEqual(L.pinnedEntries(result.entries).map(function (e) { return e.text; }), ['old pin', 'early entry', 'later entry']);
+});
+
+test('month keys work across a year boundary', function () {
+  assert.strictEqual(L.monthKey(at(2026, 12, 31, 23, 59)), '2026-12');
+  assert.strictEqual(L.monthKey(at(2027, 1, 1, 0, 0)), '2027-01');
+  assert.strictEqual(L.monthKey(at(2026, 1, 1, 0, 0).toISOString()), '2026-01');
+  assert.strictEqual(L.monthKey(at(2026, 3, 15, 12, 0)), '2026-03');
+  assert.strictEqual(L.monthKey(at(2025, 12, 31, 23, 59).toISOString()), '2025-12');
+  assert.strictEqual(L.monthKey(at(2026, 1, 1, 0, 0).toISOString()), '2026-01');
+});
+
+test('month list has only months with entries, newest first, with readable labels', function () {
+  const entries = [
+    entry('a', 'january old', at(2025, 1, 10, 9, 0)),
+    entry('b', 'december', at(2026, 12, 19, 9, 0)),
+    entry('c', 'march', at(2026, 3, 2, 9, 0)),
+    entry('d', 'december again', at(2026, 12, 1, 9, 0))
+  ];
+  assert.deepStrictEqual(L.monthsWithEntries(entries), [
+    { key: '2026-12', label: 'December 2026' },
+    { key: '2026-03', label: 'March 2026' },
+    { key: '2025-01', label: 'January 2025' }
+  ]);
+  assert.deepStrictEqual(L.monthsWithEntries([]), []);
+  assert.strictEqual(L.monthLabel('2026-12'), 'December 2026');
+  assert.strictEqual(L.monthLabel('2027-01'), 'January 2027');
+  assert.strictEqual(L.monthLabel('2025-12'), 'December 2025');
+  assert.strictEqual(L.monthLabel('bad'), '');
+});
+
+test('entries for a month come back in date order and only from that month', function () {
+  const entries = [
+    entry('c', 'december evening', at(2026, 12, 31, 22, 0)),
+    entry('a', 'november last day', at(2026, 11, 30, 23, 59)),
+    entry('d', 'january next year', at(2027, 1, 1, 0, 1)),
+    entry('b', 'december first', at(2026, 12, 1, 6, 30)),
+    entry('e', 'december noon', at(2026, 12, 15, 12, 0))
+  ];
+  assert.deepStrictEqual(L.entriesForMonth(entries, '2026-12').map(function (e) { return e.id; }), ['b', 'e', 'c']);
+  assert.deepStrictEqual(L.entriesForMonth(entries, '2026-11').map(function (e) { return e.id; }), ['a']);
+  assert.deepStrictEqual(L.entriesForMonth(entries, '2027-01').map(function (e) { return e.id; }), ['d']);
+  assert.deepStrictEqual(L.entriesForMonth(entries, '2026-02'), []);
+});
+
+test('pinned entries keep their mark in the print data for a month', function () {
+  let entries = [
+    entry('a', 'plain december entry', at(2026, 12, 1, 9, 0)),
+    entry('b', 'pinned december entry', at(2026, 12, 2, 9, 0)),
+    entry('c', 'pinned november entry', at(2026, 11, 2, 9, 0))
+  ];
+  entries = L.pinEntry(entries, 'b', at(2026, 12, 19, 9, 0));
+  entries = L.pinEntry(entries, 'c', at(2026, 12, 19, 9, 1));
+  const sheet = L.entriesForMonth(entries, '2026-12');
+  assert.deepStrictEqual(sheet.map(function (e) { return e.text; }), ['plain december entry', 'pinned december entry']);
+  assert.deepStrictEqual(sheet.map(function (e) { return L.isPinned(e); }), [false, true]);
+  const days = L.groupByDay(sheet);
+  assert.deepStrictEqual(days.map(function (g) { return g.heading; }), ['Tue 1 Dec', 'Wed 2 Dec']);
+  assert.strictEqual(L.isPinned(days[1].entries[0]), true);
+  assert.strictEqual(days[1].entries[0].text, 'pinned december entry');
+});
+
+test('manifest has the right fields and valid icon files', function () {
+  const manifest = JSON.parse(readAppFile('manifest.webmanifest'));
+  assert.strictEqual(manifest.name, 'Pebbles');
+  assert.strictEqual(manifest.short_name, 'Pebbles');
+  assert.strictEqual(manifest.description, 'A quiet notebook for small everyday things.');
+  assert.strictEqual(manifest.start_url, './');
+  assert.strictEqual(manifest.scope, './');
+  assert.strictEqual(manifest.display, 'standalone');
+  assert.strictEqual(manifest.background_color, '#F7F2E8');
+  assert.strictEqual(manifest.theme_color, '#F7F2E8');
+  assert.strictEqual(manifest.orientation, 'any');
+  assert.ok(Array.isArray(manifest.icons));
+
+  const marks = manifest.icons.map(function (i) { return i.sizes + '|' + (i.purpose || 'any'); });
+  assert.ok(marks.indexOf('192x192|any') !== -1, '192 icon');
+  assert.ok(marks.indexOf('512x512|any') !== -1, '512 icon');
+  assert.ok(marks.indexOf('512x512|maskable') !== -1, 'maskable 512 icon');
+
+  manifest.icons.forEach(function (icon) {
+    assert.strictEqual(icon.type, 'image/png');
+    const file = path.join(ROOT, icon.src);
+    assert.ok(fs.existsSync(file), 'missing icon ' + icon.src);
+    const png = fs.readFileSync(file);
+    assert.deepStrictEqual(Array.from(png.subarray(0, 8)), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    assert.strictEqual(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), icon.sizes, 'size of ' + icon.src);
+  });
+});
+
+test('app shell files exist and the service worker lists them', function () {
+  const files = [
+    'index.html', 'pebbles.css', 'pebbles.js', 'logic.js', 'sw.js',
+    'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
+    'icons/icon-maskable-512.png', 'tools/make-icons.js'
+  ];
+  files.forEach(function (rel) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), 'missing ' + rel);
+  });
+
+  const sw = readAppFile('sw.js');
+  assert.ok(/const CACHE_VERSION = 'pebbles-[a-z0-9-]+';/.test(sw), 'cache version constant');
+  assert.ok(sw.indexOf("'./'") !== -1, 'sw.js should cache ./');
+  [
+    'index.html', 'pebbles.css', 'pebbles.js', 'logic.js', 'manifest.webmanifest',
+    'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'
+  ].forEach(function (rel) {
+    assert.ok(sw.indexOf("'./" + rel + "'") !== -1, 'sw.js should cache ' + rel);
+  });
+  assert.ok(sw.indexOf('skipWaiting') !== -1, 'uses skipWaiting');
+  assert.ok(sw.indexOf('clients.claim') !== -1, 'uses clients.claim');
+});
+
+test('index.html links the manifest, theme colour and icons', function () {
+  const html = readAppFile('index.html');
+  assert.ok(html.indexOf('<meta name="theme-color" content="#F7F2E8">') !== -1, 'theme-color meta');
+  assert.ok(html.indexOf('<link rel="manifest" href="manifest.webmanifest">') !== -1, 'manifest link');
+  assert.ok(html.indexOf('<link rel="apple-touch-icon" href="icons/icon-192.png">') !== -1, 'apple touch icon');
+  assert.ok(html.indexOf('sizes="192x192" href="icons/icon-192.png"') !== -1, '192 icon link');
+  assert.ok(html.indexOf('sizes="512x512" href="icons/icon-512.png"') !== -1, '512 icon link');
+});
+
+test('app files have no external URLs', function () {
+  ['index.html', 'pebbles.css', 'pebbles.js', 'logic.js', 'sw.js', 'manifest.webmanifest'].forEach(function (rel) {
+    const text = readAppFile(rel);
+    assert.ok(!/https?:\/\//i.test(text), rel + ' should not mention an external URL');
+  });
+});
+
+test('export file name uses the local date', function () {
+  assert.strictEqual(L.exportFileName(at(2026, 12, 20, 23, 59)), 'pebbles-2026-12-20.txt');
+  assert.strictEqual(L.exportFileName(at(2027, 1, 5, 0, 0)), 'pebbles-2027-01-05.txt');
+  assert.strictEqual(L.exportFileName(at(2026, 3, 9, 12, 0)), 'pebbles-2026-03-09.txt');
+  assert.strictEqual(L.exportFileName(at(2026, 12, 20, 8, 0).toISOString()), 'pebbles-2026-12-20.txt');
+});
+
+test('last backup line says today, yesterday and days ago', function () {
+  const now = at(2026, 12, 20, 12, 0);
+  assert.deepStrictEqual(L.backupLines({ at: at(2026, 12, 20, 8, 0).toISOString(), count: 3 }, 3, now), { line: 'Last backup: today', nudge: '' });
+  assert.deepStrictEqual(L.backupLines({ at: at(2026, 12, 19, 23, 0).toISOString(), count: 3 }, 3, now), { line: 'Last backup: yesterday', nudge: '' });
+  assert.deepStrictEqual(L.backupLines({ at: at(2026, 12, 17, 9, 0).toISOString(), count: 3 }, 3, now), { line: 'Last backup: 3 days ago', nudge: '' });
+});
+
+test('no backup record shows no backup yet', function () {
+  const now = at(2026, 12, 20, 12, 0);
+  assert.deepStrictEqual(L.backupLines(null, 0, now), { line: 'No backup yet', nudge: '' });
