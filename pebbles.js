@@ -46,6 +46,7 @@
   let entries = [];
   let lastExport = null;
   let confirmId = null;
+  let editId = null;
   let beforeEntry = null;
   let focusAfterRender = null;
   let installPrompt = null;
@@ -133,6 +134,39 @@
     const pinned = L.isPinned(entry);
     if (pinned) wrap.classList.add('is-pinned');
 
+    // Edit mode: the same entry becomes a plain text box with Save and Cancel.
+    if (editId === entry.id) {
+      wrap.classList.add('is-editing');
+      const box = document.createElement('textarea');
+      box.className = 'entry-edit';
+      box.rows = 3;
+      box.value = entry.text;
+      box.dataset.editId = entry.id;
+      box.dataset.focus = 'edit-box';
+      box.spellcheck = true;
+      box.setAttribute('aria-label', 'Edit entry');
+      wrap.appendChild(box);
+
+      const editFoot = document.createElement('div');
+      editFoot.className = 'entry-foot';
+      const editMeta = document.createElement('div');
+      editMeta.className = 'entry-meta';
+      const editTime = document.createElement('time');
+      editTime.className = 'meta';
+      editTime.dateTime = entry.time;
+      editTime.textContent = showDate ? formatWhen(entry) : L.formatTime(entry.time);
+      editMeta.appendChild(editTime);
+      editFoot.appendChild(editMeta);
+
+      const editActions = document.createElement('div');
+      editActions.className = 'entry-actions';
+      editActions.appendChild(makeButton('Save', 'btn small', 'save-edit', 'save-edit'));
+      editActions.appendChild(makeButton('Cancel', 'btn small', 'cancel-edit', 'cancel-edit'));
+      editFoot.appendChild(editActions);
+      wrap.appendChild(editFoot);
+      return wrap;
+    }
+
     const text = document.createElement('p');
     text.className = 'entry-text';
     text.textContent = entry.text;
@@ -163,6 +197,7 @@
       actions.appendChild(makeButton('Delete', 'btn small danger', 'confirm-delete', 'confirm-delete'));
       actions.appendChild(makeButton('Cancel', 'btn small', 'confirm-cancel', 'confirm-cancel'));
     } else {
+      actions.appendChild(makeButton('Edit', 'btn small', 'edit'));
       actions.appendChild(makeButton('Copy', 'btn small', 'copy'));
       actions.appendChild(makeButton(pinned ? 'Unpin' : 'Pin', 'btn small', pinned ? 'unpin' : 'pin'));
       actions.appendChild(makeButton('Delete', 'btn small', 'delete'));
@@ -290,7 +325,13 @@
     if (focusAfterRender) {
       const target = threadEl.querySelector('[data-focus="' + focusAfterRender + '"]');
       focusAfterRender = null;
-      if (target) target.focus();
+      if (target) {
+        target.focus();
+        if (target.tagName === 'TEXTAREA' && typeof target.setSelectionRange === 'function') {
+          const end = target.value.length;
+          target.setSelectionRange(end, end);
+        }
+      }
     }
   }
 
@@ -522,6 +563,63 @@
 
   // ---- Actions ----
 
+  function focusEditButton(id) {
+    const esc = window.CSS && CSS.escape ? CSS.escape(id) : id;
+    const target = threadEl.querySelector('.entry[data-id="' + esc + '"] [data-action="edit"]');
+    if (target) target.focus();
+  }
+
+  // Start editing one entry. Starting another edit cancels the first.
+  function startEdit(id) {
+    if (!entries.some(function (e) { return e.id === id; })) return;
+    editId = id;
+    confirmId = null;
+    focusAfterRender = 'edit-box';
+    renderThread();
+  }
+
+  function editBoxFor(id) {
+    const esc = window.CSS && CSS.escape ? CSS.escape(id) : id;
+    return threadEl.querySelector('textarea[data-edit-id="' + esc + '"]');
+  }
+
+  function saveEdit(id, refocus) {
+    const box = editBoxFor(id);
+    if (!box) return;
+    const result = L.editEntry(entries, id, box.value);
+    if (!result.changed) {
+      const clean = String(box.value).replace(/\r\n?/g, '\n').trim();
+      if (!clean) {
+        // Empty text cannot be saved. Keep the box open.
+        setNotice(notice, 'Write something first.');
+        box.focus();
+        return;
+      }
+      // Same words as before: close the box with no change.
+      editId = null;
+      renderThread();
+      if (refocus) focusEditButton(id);
+      return;
+    }
+    if (!saveState(result.entries, lastExport)) {
+      // Same plain storage message as the write box. Keep the box open.
+      setNotice(notice, 'Could not save. Browser storage is full or blocked. Your text is still in the box.', true);
+      box.focus();
+      return;
+    }
+    entries = result.entries;
+    editId = null;
+    renderAll();
+    if (refocus) focusEditButton(id);
+  }
+
+  function cancelEdit(id, refocus) {
+    if (editId !== id) return;
+    editId = null;
+    renderThread();
+    if (refocus) focusEditButton(id);
+  }
+
   function onSend() {
     const clean = textInput.value.replace(/\r\n?/g, '\n').trim();
     if (!clean) {
@@ -540,6 +638,7 @@
     entries = next;
     textInput.value = '';
     confirmId = null;
+    editId = null;
     setNotice(notice, 'kept');
     renderAll();
     textInput.focus();
@@ -553,6 +652,7 @@
     }
     entries = next;
     confirmId = null;
+    editId = null;
     renderAll();
     // Keep keyboard focus on this entry's pin button after the re-render.
     // When the entry is pinned, the first match is its Unpin button in the Pinned section.
@@ -564,6 +664,7 @@
 
   function askDelete(id) {
     confirmId = id;
+    editId = null;
     focusAfterRender = 'confirm-delete';
     renderThread();
   }
@@ -588,6 +689,7 @@
     }
     entries = next;
     confirmId = null;
+    editId = null;
     renderAll();
     setNotice(notice, 'deleted');
   }
@@ -656,6 +758,7 @@
       }
       entries = result.entries;
       confirmId = null;
+      editId = null;
       renderAll();
     }
     setNotice(importNote, 'Added ' + result.added + '. Skipped ' + result.skipped + '.');
@@ -761,6 +864,41 @@
     }
   });
 
+  threadEl.addEventListener('input', function (e) {
+    const box = e.target;
+    if (!box || box.tagName !== 'TEXTAREA' || !box.dataset.editId) return;
+    // A pinned entry shows in two places. Keep both boxes in step.
+    threadEl.querySelectorAll('textarea[data-edit-id="' + box.dataset.editId + '"]').forEach(function (other) {
+      if (other !== box && other.value !== box.value) other.value = box.value;
+    });
+  });
+
+  threadEl.addEventListener('keydown', function (e) {
+    const box = e.target;
+    if (!box || box.tagName !== 'TEXTAREA' || !box.dataset.editId) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelEdit(box.dataset.editId, true);
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      saveEdit(box.dataset.editId, true);
+    }
+  });
+
+  // Clicking away cancels the edit and changes nothing. Save and Cancel sit inside
+  // the entry, so they do not count as clicking away.
+  threadEl.addEventListener('focusout', function (e) {
+    const box = e.target;
+    if (!box || box.tagName !== 'TEXTAREA' || !box.dataset.editId) return;
+    const id = box.dataset.editId;
+    const wrap = box.closest('.entry');
+    const next = e.relatedTarget;
+    if (next && wrap && wrap.contains(next)) return;
+    setTimeout(function () {
+      if (editId === id) cancelEdit(id, false);
+    }, 0);
+  });
+
   threadEl.addEventListener('click', function (e) {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
@@ -771,6 +909,9 @@
     if (!entry) return;
     const action = btn.dataset.action;
     if (action === 'copy') copyEntry(entry);
+    else if (action === 'edit') startEdit(id);
+    else if (action === 'save-edit') saveEdit(id, true);
+    else if (action === 'cancel-edit') cancelEdit(id, true);
     else if (action === 'pin') setPin(id, true);
     else if (action === 'unpin') setPin(id, false);
     else if (action === 'delete') askDelete(id);
