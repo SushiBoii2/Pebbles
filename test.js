@@ -362,6 +362,68 @@ test('imported pins join after pins that are already in the list', function () {
   assert.deepStrictEqual(L.pinnedEntries(result.entries).map(function (e) { return e.text; }), ['old pin', 'early entry', 'later entry']);
 });
 
+// ---- Months and print sheet data ----
+
+test('month keys work across a year boundary', function () {
+  assert.strictEqual(L.monthKey(at(2026, 12, 31, 23, 59)), '2026-12');
+  assert.strictEqual(L.monthKey(at(2027, 1, 1, 0, 0)), '2027-01');
+  assert.strictEqual(L.monthKey(at(2026, 1, 1, 0, 0).toISOString()), '2026-01');
+  assert.strictEqual(L.monthKey(at(2026, 3, 15, 12, 0)), '2026-03');
+  assert.strictEqual(L.monthKey(at(2025, 12, 31, 23, 59).toISOString()), '2025-12');
+  assert.strictEqual(L.monthKey(at(2026, 1, 1, 0, 0).toISOString()), '2026-01');
+});
+
+test('month list has only months with entries, newest first, with readable labels', function () {
+  const entries = [
+    entry('a', 'january old', at(2025, 1, 10, 9, 0)),
+    entry('b', 'december', at(2026, 12, 19, 9, 0)),
+    entry('c', 'march', at(2026, 3, 2, 9, 0)),
+    entry('d', 'december again', at(2026, 12, 1, 9, 0))
+  ];
+  assert.deepStrictEqual(L.monthsWithEntries(entries), [
+    { key: '2026-12', label: 'December 2026' },
+    { key: '2026-03', label: 'March 2026' },
+    { key: '2025-01', label: 'January 2025' }
+  ]);
+  assert.deepStrictEqual(L.monthsWithEntries([]), []);
+  assert.strictEqual(L.monthLabel('2026-12'), 'December 2026');
+  assert.strictEqual(L.monthLabel('2027-01'), 'January 2027');
+  assert.strictEqual(L.monthLabel('2025-12'), 'December 2025');
+  assert.strictEqual(L.monthLabel('bad'), '');
+});
+
+test('entries for a month come back in date order and only from that month', function () {
+  const entries = [
+    entry('c', 'december evening', at(2026, 12, 31, 22, 0)),
+    entry('a', 'november last day', at(2026, 11, 30, 23, 59)),
+    entry('d', 'january next year', at(2027, 1, 1, 0, 1)),
+    entry('b', 'december first', at(2026, 12, 1, 6, 30)),
+    entry('e', 'december noon', at(2026, 12, 15, 12, 0))
+  ];
+  assert.deepStrictEqual(L.entriesForMonth(entries, '2026-12').map(function (e) { return e.id; }), ['b', 'e', 'c']);
+  assert.deepStrictEqual(L.entriesForMonth(entries, '2026-11').map(function (e) { return e.id; }), ['a']);
+  assert.deepStrictEqual(L.entriesForMonth(entries, '2027-01').map(function (e) { return e.id; }), ['d']);
+  assert.deepStrictEqual(L.entriesForMonth(entries, '2026-02'), []);
+});
+
+test('pinned entries keep their mark in the print data for a month', function () {
+  let entries = [
+    entry('a', 'plain december entry', at(2026, 12, 1, 9, 0)),
+    entry('b', 'pinned december entry', at(2026, 12, 2, 9, 0)),
+    entry('c', 'pinned november entry', at(2026, 11, 2, 9, 0))
+  ];
+  entries = L.pinEntry(entries, 'b', at(2026, 12, 19, 9, 0));
+  entries = L.pinEntry(entries, 'c', at(2026, 12, 19, 9, 1));
+  const sheet = L.entriesForMonth(entries, '2026-12');
+  assert.deepStrictEqual(sheet.map(function (e) { return e.text; }), ['plain december entry', 'pinned december entry']);
+  assert.deepStrictEqual(sheet.map(function (e) { return L.isPinned(e); }), [false, true]);
+  // Day grouping for the print sheet still works on the month's entries.
+  const days = L.groupByDay(sheet);
+  assert.deepStrictEqual(days.map(function (g) { return g.heading; }), ['Tue 1 Dec', 'Wed 2 Dec']);
+  assert.strictEqual(L.isPinned(days[1].entries[0]), true);
+  assert.strictEqual(days[1].entries[0].text, 'pinned december entry');
+});
+
 // ---- Summary ----
 
 console.log('');
