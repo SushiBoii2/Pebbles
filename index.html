@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pebbles</title>
+  <meta name="description" content="A quiet, local-only notebook for small everyday things.">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="pebbles.css">
+</head>
+<body>
+  <main class="page">
+    <header class="top">
+      <h1>Pebbles</h1>
+      <p class="tagline">A quiet notebook for small everyday things. Kept only in this browser.</p>
+    </header>
+
+    <section class="panel write" aria-labelledby="write-title">
+      <h2 id="write-title" class="sr-only">Write a new entry</h2>
+      <label class="sr-only" for="entry-text">what small thing happened?</label>
+      <textarea id="entry-text" rows="3" placeholder="what small thing happened?" spellcheck="true"></textarea>
+      <div class="write-row">
+        <span class="hint">Ctrl + Enter also saves</span>
+        <button id="send" class="btn" type="button">Send</button>
+      </div>
+    </section>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+
+    <section id="before-section" class="panel card" aria-labelledby="before-title" hidden>
+      <div class="card-head">
+        <h2 id="before-title">From before</h2>
+        <button id="shuffle" class="btn small" type="button">Shuffle</button>
+      </div>
+      <p id="before-text" class="card-text"></p>
+      <p id="before-meta" class="meta"></p>
+    </section>
+
+    <section id="day-section" class="panel card" aria-labelledby="day-title" hidden>
+      <h2 id="day-title">On this day</h2>
+      <div id="day-list" class="day-list"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="thread-title">
+      <div class="thread-head">
+        <h2 id="thread-title">Thread</h2>
+        <span id="search-count" class="meta" role="status" aria-live="polite"></span>
+      </div>
+      <div class="search-row">
+        <label class="sr-only" for="search">Search entries</label>
+        <input id="search" type="text" placeholder="search your entries" autocomplete="off" spellcheck="false">
+        <button id="clear-search" class="btn small" type="button" hidden>Clear</button>
+      </div>
+      <p id="empty" class="empty" hidden>No pebbles yet. Write one small thing above.</p>
+      <p id="no-results" class="empty" hidden>No entries match that search.</p>
+      <div id="thread" class="thread"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="words-title">
+      <h2 id="words-title">words you keep coming back to</h2>
+      <p class="meta">Top words from the last 30 days.</p>
+      <ul id="words" class="words"></ul>
+      <p id="words-empty" class="empty" hidden>Not enough words yet. Keep writing.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="backup-title">
+      <h2 id="backup-title">Your data</h2>
+      <p class="meta">Entries live only in this browser. Export a copy to keep them safe.</p>
+      <div class="backup-row">
+        <button id="export" class="btn" type="button">Export pebbles.txt</button>
+        <button id="import-btn" class="btn" type="button">Import a backup</button>
+        <input id="import" type="file" accept=".txt,text/plain" hidden>
+      </div>
+      <p id="import-note" class="notice" role="status" aria-live="polite"></p>
+    </section>
+
+    <footer class="foot">
+      <p>Pebbles keeps everything on your device. No accounts, no server, no tracking.</p>
+    </footer>
+  </main>
+
+  <script src="logic.js"></script>
+  <script src="pebbles.js"></script>
+</body>
+</html>
