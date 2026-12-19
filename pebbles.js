@@ -10,6 +10,10 @@
   const textInput = $('entry-text');
   const sendBtn = $('send');
   const notice = $('notice');
+  const yearAgoSection = $('year-ago-section');
+  const yearAgoText = $('year-ago-text');
+  const yearAgoMeta = $('year-ago-meta');
+  const yearAgoNextBtn = $('year-ago-next');
   const beforeSection = $('before-section');
   const beforeText = $('before-text');
   const beforeMeta = $('before-meta');
@@ -48,6 +52,8 @@
   let confirmId = null;
   let editId = null;
   let beforeEntry = null;
+  let yearAgo = { year: null, entries: [] };
+  let yearAgoIndex = 0;
   let focusAfterRender = null;
   let installPrompt = null;
   let viewYear = new Date().getFullYear();
@@ -218,6 +224,34 @@
     const pick = L.pickFromBefore(entries, now, Math.random, excludeId || null);
     if (pick) beforeEntry = pick;
     else if (!stillInList) beforeEntry = null;
+  }
+
+  // "A year ago today": the newest earlier year with an entry on this day and month.
+  // Hides completely when there is none. Read only.
+  function renderYearAgo() {
+    yearAgo = L.yearAgoEntries(entries, new Date());
+    if (!yearAgo.entries.length) {
+      yearAgoIndex = 0;
+      yearAgoSection.hidden = true;
+      yearAgoText.textContent = '';
+      yearAgoMeta.textContent = '';
+      yearAgoNextBtn.hidden = true;
+      return;
+    }
+    if (yearAgoIndex >= yearAgo.entries.length) yearAgoIndex = 0;
+    const item = yearAgo.entries[yearAgoIndex];
+    yearAgoSection.hidden = false;
+    yearAgoText.textContent = item.text;
+    yearAgoMeta.textContent = L.formatDayLong(new Date(item.time));
+    yearAgoNextBtn.hidden = yearAgo.entries.length < 2;
+  }
+
+  function showNextYearAgo() {
+    if (yearAgo.entries.length < 2) return;
+    yearAgoIndex = L.nextEntryIndex(yearAgoIndex, yearAgo.entries.length);
+    const item = yearAgo.entries[yearAgoIndex];
+    yearAgoText.textContent = item.text;
+    yearAgoMeta.textContent = L.formatDayLong(new Date(item.time));
   }
 
   function renderBefore() {
@@ -552,6 +586,7 @@
   }
 
   function renderAll() {
+    renderYearAgo();
     renderBefore();
     renderOnThisDay();
     renderThread();
@@ -783,6 +818,8 @@
       onSend();
     }
   });
+
+  yearAgoNextBtn.addEventListener('click', showNextYearAgo);
 
   shuffleBtn.addEventListener('click', function () {
     if (!beforeEntry) return;
