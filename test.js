@@ -178,19 +178,6 @@ assert.deepStrictEqual(groups[2].entries.map(function (e) { return e.id; }), ['d
 assert.strictEqual(groups[0].key, '2026-12-19');
 assert.deepStrictEqual(L.groupByDay([]), []);
 });
-test('on this day shows entries from the same date in earlier years only', function () {
-const now = at(2026, 12, 19, 12, 0);
-const entries = [
-entry('a', 'last year', at(2025, 12, 19, 9, 0)),
-entry('b', 'two years ago', at(2024, 12, 19, 9, 0)),
-entry('c', 'today', at(2026, 12, 19, 9, 0)),
-entry('d', 'other day last year', at(2025, 12, 18, 9, 0)),
-entry('e', 'same day next year', at(2027, 12, 19, 9, 0))
-];
-const list = L.onThisDay(entries, now);
-assert.deepStrictEqual(list.map(function (e) { return e.id; }), ['b', 'a']);
-assert.deepStrictEqual(L.onThisDay([entry('c', 'today', now)], now), []);
-});
 test('from before skips today and hides when there is no old entry', function () {
 const now = at(2026, 12, 19, 12, 0);
 const todayOnly = [entry('t', 'today', at(2026, 12, 19, 9, 0))];
@@ -641,7 +628,7 @@ let pinned = L.pinEntry(entries, 'b', at(2026, 12, 19, 9, 0));
 pinned = L.editEntry(pinned, 'b', 'new pinned words').entries;
 assert.ok(L.formatExport(pinned).indexOf('* 2026-12-19T10:15 | new pinned words') !== -1);
 });
-require('./test-year-ago.js')({ test: test, at: at, entry: entry });
+require('./test-on-this-day.js')({ test: test, at: at, entry: entry });
 require('./test-words.js')({ test: test, at: at, entry: entry });
 console.log('');
 console.log(passed + ' passed, ' + failed + ' failed');
