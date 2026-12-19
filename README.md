@@ -1,38 +1,41 @@
 # Pebbles
 
-A quiet, local-only notebook for small everyday things. One page. No accounts, no server, no tracking.
+Pebbles is a quiet notebook for small everyday things. It is one page, with no accounts, no server and no tracking. Everything you write stays in your own browser on your own device. Nothing is sent anywhere.
 
-Live: https://sushiboii2.github.io/Pebbles/
-
-## Why it exists
-
-Big notes apps ask for a lot. Pebbles asks for one small thing: what small thing happened? It is private by default. Every entry stays in your own browser, on your own device. Nothing is sent anywhere.
-
-## How to open it
-
-Open the live page in any modern browser on a phone or desktop. That is all.
-
-To run it from your computer, open `index.html` in a browser. No build step and no install.
+Live page: https://sushiboii2.github.io/Pebbles/
 
 ## What it does
 
-- Write box: type a small thing and press **Send** or **Ctrl + Enter**. The box clears and a small "kept" note shows.
-- Thread: all entries, oldest first, under day headings like "Sat 20 Dec". Each entry has **Copy**, **Pin** and **Delete**. Delete asks first. Press **Esc** to cancel.
-- Pins: press **Pin** to pin an entry. Pinned entries show a small clay dot and sit at the top under **Pinned**, oldest pin first, with their date and time. Press **Unpin** to unpin. Pinned entries stay in their day group too. The **Pinned** list hides while you search.
-- On this day: entries from the same date in earlier years, newest year first, up to 5. A dim "and N more" line says when there are more. It shows only when some exist.
-- From before: one old entry, not from today and not one shown in **On this day**. Older entries show up more often. **Shuffle** picks another.
-- Words: the top 12 words from the last 30 days. Small and common words are skipped. Press a word to search for it; press the same word again to clear the search.
-- Search: filters the thread by text. It ignores case and shows how many entries match.
-- Export and Import: keep a backup and restore it on another browser.
-- Install and offline: open the browser menu and choose **Add to home screen** or **Install app**. After the first visit, Pebbles also opens without a network connection.
+- **Write**: type a small thing in the box and press **Send**, or press **Ctrl + Enter**. Entries appear in the Thread, oldest first, under day headings like "Sat 19 Dec".
+- **Pins**: press **Pin** on an entry to keep it at the top under **Pinned**, oldest pin first. A small clay dot marks a pinned entry. Press **Unpin** to remove the pin. Pinned entries also stay in their day group.
+- **On this day**: entries written on the same day and month in earlier years, newest year first, up to 5. If there are more, a dim line says "and N more". The card is read only and hides when no earlier year matches.
+- **From before**: one older entry from a day other than today. It never repeats an entry shown in **On this day**. **Shuffle** picks another one, and the card hides when nothing is left to show.
+- **Your year**: a grid of twelve months for the year. Days with entries show a mark. Tap a day to filter the Thread to that day, or use the arrow keys to move around the grid and press Enter.
+- **Words**: the top 12 words you used in the last 30 days. Small and common words are skipped. Tap a word to search for it, and tap it again to clear the search.
+- **Search**: type in the search box to filter the Thread. It ignores case and shows how many entries match.
+- **Edit**: press **Edit** on an entry to change its words. Press **Save** or **Ctrl + Enter** to keep the change. Press **Cancel** or **Esc** to leave it as it was. An entry also has **Copy** and **Delete**. Delete asks first.
+- **Print a month**: choose a month in **Your data** and press **Print**. The browser prints one clean sheet for that month, with pinned entries marked.
+- **Export and import**: save a backup file of all entries, and load it back or move it to another browser.
+- **Install on a phone**: add Pebbles to your home screen and open it like an app.
+- **Works offline**: after the first visit, Pebbles opens without a network connection.
 
-## Back up with export
+## Put it on a phone
 
-Click **Export pebbles.txt**. The browser downloads a plain text file. Keep it safe. To restore, click **Import a backup** and pick that file. Import adds only entries that are not already there. You can import the same file twice. The second time adds nothing.
+1. Open https://sushiboii2.github.io/Pebbles/ in your phone's browser.
+2. Open the browser menu and choose **Add to home screen** or **Install app**.
+3. Open Pebbles from the home screen icon.
 
-Clearing your browser data deletes your entries. Export first.
+On some browsers a small **Install** button also appears in the **Your data** card. If you see it, you can press it instead of using the menu. Your entries stay only in the browser where you wrote them. To move them to another browser or phone, use **Export** and **Import**.
 
-## File format
+## Backups
+
+Click **Export pebbles.txt** in **Your data**. The browser downloads a plain text file with one line per entry. Keep it somewhere safe.
+
+To restore, click **Import a backup** and pick that file. Import adds only entries that are not already there. You can import the same file twice; the second time adds nothing. After an export, the page shows a "Last backup" line. If you have entries and have not backed up for 30 days or more, a gentle nudge reminds you.
+
+Clearing your browser data deletes your entries. Export a copy first.
+
+## Export file format
 
 One line per entry:
 
@@ -40,7 +43,10 @@ One line per entry:
 YYYY-MM-DDTHH:MM | text
 ```
 
-The time is local time, to the minute. Newlines inside the text are written as `\n`. Pinned entries start with `* ` before the date. Older files without the marker import as unpinned.
+- The time is local time, to the minute.
+- Newlines inside the text are written as `\n`.
+- A pinned entry starts with `* ` (a star and a space) before the date.
+- Older backups without the star import as unpinned.
 
 Example:
 
@@ -51,13 +57,15 @@ Example:
 
 ## Install and offline
 
-Pebbles can be installed from the browser. On a phone, open the browser menu and choose **Add to home screen** or **Install app**. Where the browser offers an install prompt, a small **Install** button also appears in the "Your data" card.
+A service worker (`sw.js`) keeps the app shell in a local cache so the page opens without a network connection. Your entries live in `localStorage`. The service worker never reads or caches your entries, and it never caches other sites.
 
-A service worker (`sw.js`) keeps the app shell in a local cache so the page opens offline. Your entries stay in `localStorage`. The service worker never caches or touches your entries, and it never caches other sites.
+### Cache version
 
-### Updates and the cache version
+`sw.js` starts with `const CACHE_VERSION = 'pebbles-v8';`. Change this value (for example to `'pebbles-v9'`) whenever any app shell file changes. Why: the browser keeps the old cached files until a new worker arrives. The new worker installs, activates at once (`skipWaiting` and `clients.claim`), deletes old `pebbles-*` caches, and the next load gets the new files. GitHub Pages can take a few minutes to serve a new version, so a second visit may be needed after an update.
 
-`sw.js` starts with `const CACHE_VERSION = 'pebbles-v1';`. When you change any app shell file, bump that value (for example to `'pebbles-v2'`). On the next visit the browser downloads the new worker. It activates at once (`skipWaiting` and `clients.claim`), deletes old `pebbles-*` caches, and the next load gets the new files. GitHub Pages serves files with normal caching (about 10 minutes), so a second visit picks up the new service worker.
+## Run it from a computer
+
+Open `index.html` in any modern browser. There is no build step. You can also serve the folder with any small static web server.
 
 ## Run the tests
 
@@ -65,7 +73,14 @@ A service worker (`sw.js`) keeps the app shell in a local cache so the page open
 node test.js
 ```
 
-No dependencies. `node test.js` runs all the test files. You can also run each one alone: `node test-on-this-day.js` and `node test-words.js`. The tests cover export and import, pins, the word count, word search, search, day grouping, print months, the year view, the On this day card, the manifest and the app shell files.
+No dependencies are needed. `node test.js` runs all the test files. You can also run each one alone:
+
+```sh
+node test-on-this-day.js
+node test-words.js
+```
+
+The tests cover export and import, pins, On this day, From before, word count, word search, search, day grouping, edit, print months, the year view, backups, the manifest and the app shell files.
 
 ## Files
 
