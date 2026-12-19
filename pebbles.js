@@ -363,7 +363,7 @@
         time.className = 'print-time';
         time.textContent = L.formatTime(entry.time);
         meta.appendChild(time);
-        if (L.isPinned(pinned)) {
+        if (L.isPinned(entry)) {
           const pin = document.createElement('span');
           pin.className = 'print-pin';
           const dot = document.createElement('span');
@@ -373,3 +373,468 @@
           pin.appendChild(document.createTextNode('pinned'));
           meta.appendChild(pin);
         }
+        const text = document.createElement('p');
+        text.className = 'print-entry-text';
+        text.textContent = entry.text;
+        article.appendChild(meta);
+        article.appendChild(text);
+        section.appendChild(article);
+      });
+      printSheet.appendChild(section);
+    });
+  }
+
+  // Last backup line, and a gentle nudge only when there are entries and no recent backup.
+  function renderBackup() {
+    const state = L.backupLines(lastExport, entries.length, new Date());
+    backupLine.textContent = state.line;
+    backupNudge.textContent = state.nudge;
+    backupNudge.hidden = !state.nudge;
+  }
+
+  // ---- Your year ----
+
+  function monthKeyFor(year, month) {
+    return year + '-' + String(month).padStart(2, '0');
+  }
+
+  // Update the line above the grids for one day.
+  function showDayLine(key) {
+    activeDayKey = key;
+    yearLine.textContent = L.daySummary(key, countsByDay[key] || 0);
+  }
+
+  // Roving tabindex: one tab stop per month, on the chosen day.
+  function setRoving(gridEl, target) {
+    gridEl.querySelectorAll('.cal-day').forEach(function (b) {
+      b.tabIndex = b === target ? 0 : -1;
+    });
+    if (gridEl.dataset.month) rovingDay.set(gridEl.dataset.month, Number(target.dataset.day));
+  }
+
+  function renderYear() {
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    if (viewYear > currentYear) viewYear = currentYear;
+    countsByDay = L.dayCounts(entries);
+    const years = L.yearsWithEntries(entries);
+    const earlier = years.filter(function (y) { return y < viewYear; });
+    prevYearBtn.disabled = earlier.length === 0;
+    nextYearBtn.disabled = viewYear >= currentYear;
+    yearNumber.textContent = String(viewYear);
+
+    // Keep keyboard focus on the same square when the grid is rebuilt.
+    const focused = document.activeElement && document.activeElement.classList &&
+      document.activeElement.classList.contains('cal-day') ? document.activeElement.dataset.key : null;
+
+    if (!activeDayKey || Number(activeDayKey.slice(0, 4)) !== viewYear) {
+      if (viewYear === currentYear) {
+        activeDayKey = L.dayKey(now);
+      } else {
+        const firstWith = Object.keys(countsByDay).filter(function (k) {
+          return Number(k.slice(0, 4)) === viewYear;
+        }).sort()[0];
+        activeDayKey = firstWith || (viewYear + '-01-01');
+      }
+    }
+
+    const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    yearGrid.textContent = '';
+    for (let m = 1; m <= 12; m++) {
+      const grid = L.monthGrid(viewYear, m, now);
+      const mKey = monthKeyFor(viewYear, m);
+      const monthEl = document.createElement('div');
+      monthEl.className = 'month';
+      const label = document.createElement('p');
+      label.className = 'month-label';
+      label.setAttribute('aria-hidden', 'true');
+      label.textContent = MONTH_SHORT[m - 1];
+      monthEl.appendChild(label);
+      const cellsEl = document.createElement('div');
+      cellsEl.className = 'month-grid';
+      cellsEl.dataset.month = mKey;
+      cellsEl.dataset.days = String(grid.daysInMonth);
+      cellsEl.setAttribute('role', 'group');
+      cellsEl.setAttribute('aria-label', L.monthLabel(mKey));
+
+      let rove = rovingDay.get(mKey);
+      if (!rove || rove > grid.daysInMonth) {
+        rove = 1;
+        grid.weeks.forEach(function (week) {
+          week.forEach(function (cell) { if (cell && cell.isToday) rove = cell.day; });
+        });
+        rovingDay.set(mKey, rove);
+      }
+
+      grid.weeks.forEach(function (week) {
+        week.forEach(function (cell) {
+          if (!cell) {
+            const blank = document.createElement('span');
+            blank.className = 'cal-blank';
+            blank.setAttribute('aria-hidden', 'true');
+            cellsEl.appendChild(blank);
+            return;
+          }
+          const count = countsByDay[cell.key] || 0;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'cal-day' +
+            (cell.isFuture ? ' is-future' : count === 0 ? ' is-none' : count === 1 ? ' is-one' : ' is-many') +
+            (cell.isToday ? ' is-today' : '');
+          b.dataset.key = cell.key;
+          b.dataset.day = String(cell.day);
+          b.tabIndex = cell.day === rove ? 0 : -1;
+          b.setAttribute('aria-label', L.daySummary(cell.key, count));
+          cellsEl.appendChild(b);
+        });
+      });
+      monthEl.appendChild(cellsEl);
+      yearGrid.appendChild(monthEl);
+    }
+
+    if (activeDayKey) showDayLine(activeDayKey);
+
+    if (focused) {
+      const again = yearGrid.querySelector('.cal-day[data-key="' + focused + '"]');
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
+
+  function selectDay(btn) {
+    showDayLine(btn.dataset.key);
+    const gridEl = btn.closest('.month-grid');
+    if (gridEl) setRoving(gridEl, btn);
+    if ((countsByDay[btn.dataset.key] || 0) > 0) {
+      filterDay = btn.dataset.key;
+      renderThread();
+    }
+  }
+
+  function renderAll() {
+    renderBefore();
+    renderOnThisDay();
+    renderThread();
+    renderYear();
+    renderWords();
+    renderPrintOptions();
+    renderBackup();
+  }
+
+  // ---- Actions ----
+
+  function onSend() {
+    const clean = textInput.value.replace(/\r\n?/g, '\n').trim();
+    if (!clean) {
+      setNotice(notice, 'Write something first.');
+      textInput.focus();
+      return;
+    }
+    const entry = L.createEntry(clean, new Date());
+    const next = entries.concat(entry).sort(function (a, b) {
+      return Date.parse(a.time) - Date.parse(b.time);
+    });
+    if (!saveState(next, lastExport)) {
+      setNotice(notice, 'Could not save. Browser storage is full or blocked. Your text is still in the box.', true);
+      return;
+    }
+    entries = next;
+    textInput.value = '';
+    confirmId = null;
+    setNotice(notice, 'kept');
+    renderAll();
+    textInput.focus();
+  }
+
+  function setPin(id, pin) {
+    const next = pin ? L.pinEntry(entries, id, new Date()) : L.unpinEntry(entries, id);
+    if (!saveState(next, lastExport)) {
+      setNotice(notice, 'Could not save the change. Browser storage is full or blocked.', true);
+      return;
+    }
+    entries = next;
+    confirmId = null;
+    renderAll();
+    // Keep keyboard focus on this entry's pin button after the re-render.
+    // When the entry is pinned, the first match is its Unpin button in the Pinned section.
+    const esc = window.CSS && CSS.escape ? CSS.escape(id) : id;
+    const target = threadEl.querySelector('.entry[data-id="' + esc + '"] [data-action="' + (pin ? 'unpin' : 'pin') + '"]');
+    if (target) target.focus();
+    setNotice(notice, pin ? 'pinned' : 'unpinned');
+  }
+
+  function askDelete(id) {
+    confirmId = id;
+    focusAfterRender = 'confirm-delete';
+    renderThread();
+  }
+
+  function cancelDelete() {
+    const id = confirmId;
+    confirmId = null;
+    focusAfterRender = 'delete';
+    renderThread();
+    if (id) {
+      const back = threadEl.querySelector('.entry[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"] [data-action="delete"]');
+      if (back) back.focus();
+    }
+    focusAfterRender = null;
+  }
+
+  function doDelete(id) {
+    const next = entries.filter(function (e) { return e.id !== id; });
+    if (!saveState(next, lastExport)) {
+      setNotice(notice, 'Could not save the change. Browser storage is full or blocked.', true);
+      return;
+    }
+    entries = next;
+    confirmId = null;
+    renderAll();
+    setNotice(notice, 'deleted');
+  }
+
+  function legacyCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  async function copyEntry(entry) {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(entry.text);
+      ok = true;
+    } catch (err) {
+      ok = legacyCopy(entry.text);
+    }
+    if (ok) setNotice(notice, 'copied');
+    else setNotice(notice, 'Could not copy. Select the text and copy it by hand.', true);
+  }
+
+  function onExport() {
+    const now = new Date();
+    const data = L.formatExport(entries);
+    const blob = new Blob([data], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = L.exportFileName(now);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    // Remember this export on this device: when it happened and how many entries it held.
+    const record = { at: now.toISOString(), count: entries.length };
+    if (saveState(entries, record)) lastExport = record;
+    renderBackup();
+    const n = entries.length;
+    setNotice(notice, n ? 'Exported ' + n + (n === 1 ? ' entry.' : ' entries.') : 'Exported an empty file.');
+  }
+
+  async function onImportFile(file) {
+    let content = '';
+    try {
+      content = await file.text();
+    } catch (err) {
+      setNotice(importNote, 'Could not read that file.', true);
+      return;
+    }
+    const incoming = L.parseExport(content);
+    const result = L.mergeImport(entries, incoming);
+    if (result.added > 0) {
+      if (!saveState(result.entries, lastExport)) {
+        setNotice(importNote, 'Could not save imported entries. Browser storage is full or blocked.', true);
+        return;
+      }
+      entries = result.entries;
+      confirmId = null;
+      renderAll();
+    }
+    setNotice(importNote, 'Added ' + result.added + '. Skipped ' + result.skipped + '.');
+  }
+
+  function onPrint() {
+    const key = printMonth.value;
+    if (!key) return;
+    buildPrintSheet(key);
+    window.print();
+  }
+
+  // ---- Events ----
+
+  sendBtn.addEventListener('click', onSend);
+
+  textInput.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      onSend();
+    }
+  });
+
+  shuffleBtn.addEventListener('click', function () {
+    if (!beforeEntry) return;
+    refreshBefore(beforeEntry.id);
+    if (beforeEntry) {
+      const d = new Date(beforeEntry.time);
+      beforeText.textContent = beforeEntry.text;
+      beforeMeta.textContent = L.formatDayHeading(d) + ' ' + d.getFullYear() + ' at ' + L.formatTime(d);
+    }
+  });
+
+  searchInput.addEventListener('input', function () {
+    confirmId = null;
+    renderThread();
+  });
+
+  clearSearchBtn.addEventListener('click', function () {
+    searchInput.value = '';
+    confirmId = null;
+    renderThread();
+    searchInput.focus();
+  });
+
+  clearDayBtn.addEventListener('click', function () {
+    filterDay = null;
+    renderThread();
+  });
+
+  prevYearBtn.addEventListener('click', function () {
+    const earlier = L.yearsWithEntries(entries).filter(function (y) { return y < viewYear; });
+    if (!earlier.length) return;
+    viewYear = Math.max.apply(null, earlier);
+    activeDayKey = null;
+    renderYear();
+  });
+
+  nextYearBtn.addEventListener('click', function () {
+    if (viewYear >= new Date().getFullYear()) return;
+    viewYear += 1;
+    activeDayKey = null;
+    renderYear();
+  });
+
+  yearGrid.addEventListener('mouseover', function (e) {
+    const btn = e.target.closest ? e.target.closest('.cal-day') : null;
+    if (btn) showDayLine(btn.dataset.key);
+  });
+
+  yearGrid.addEventListener('focusin', function (e) {
+    const btn = e.target.closest ? e.target.closest('.cal-day') : null;
+    if (!btn) return;
+    const gridEl = btn.closest('.month-grid');
+    if (gridEl) setRoving(gridEl, btn);
+    showDayLine(btn.dataset.key);
+  });
+
+  yearGrid.addEventListener('click', function (e) {
+    const btn = e.target.closest ? e.target.closest('.cal-day') : null;
+    if (btn) selectDay(btn);
+  });
+
+  // Arrow keys move between days inside one month grid. Enter or Space selects (native button click).
+  yearGrid.addEventListener('keydown', function (e) {
+    const btn = e.target.closest ? e.target.closest('.cal-day') : null;
+    if (!btn) return;
+    let delta = 0;
+    if (e.key === 'ArrowLeft') delta = -1;
+    else if (e.key === 'ArrowRight') delta = 1;
+    else if (e.key === 'ArrowUp') delta = -7;
+    else if (e.key === 'ArrowDown') delta = 7;
+    else return;
+    e.preventDefault();
+    const gridEl = btn.closest('.month-grid');
+    const day = Number(btn.dataset.day);
+    const total = Number(gridEl.dataset.days) || 31;
+    const next = Math.min(Math.max(day + delta, 1), total);
+    const target = gridEl.querySelector('.cal-day[data-day="' + next + '"]');
+    if (target) {
+      setRoving(gridEl, target);
+      target.focus();
+    }
+  });
+
+  threadEl.addEventListener('click', function (e) {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const wrap = btn.closest('.entry');
+    if (!wrap) return;
+    const id = wrap.dataset.id;
+    const entry = entries.find(function (en) { return en.id === id; });
+    if (!entry) return;
+    const action = btn.dataset.action;
+    if (action === 'copy') copyEntry(entry);
+    else if (action === 'pin') setPin(id, true);
+    else if (action === 'unpin') setPin(id, false);
+    else if (action === 'delete') askDelete(id);
+    else if (action === 'confirm-delete') doDelete(id);
+    else if (action === 'confirm-cancel') cancelDelete();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && confirmId !== null) {
+      e.preventDefault();
+      cancelDelete();
+    }
+  });
+
+  exportBtn.addEventListener('click', onExport);
+
+  printBtn.addEventListener('click', onPrint);
+
+  importBtn.addEventListener('click', function () { importInput.click(); });
+
+  importInput.addEventListener('change', function () {
+    const file = importInput.files && importInput.files[0];
+    importInput.value = '';
+    if (file) onImportFile(file);
+  });
+
+  // ---- Install prompt: show a small Install button only when the browser offers one ----
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    installPrompt = e;
+    installBtn.hidden = false;
+  });
+
+  installBtn.addEventListener('click', function () {
+    if (!installPrompt) return;
+    const promptEvent = installPrompt;
+    installPrompt = null;
+    installBtn.hidden = true;
+    promptEvent.prompt();
+    if (promptEvent.userChoice && typeof promptEvent.userChoice.then === 'function') {
+      promptEvent.userChoice.then(function () {}, function () {});
+    }
+  });
+
+  window.addEventListener('appinstalled', function () {
+    installPrompt = null;
+    installBtn.hidden = true;
+  });
+
+  // ---- Start ----
+
+  const loaded = loadState();
+  entries = loaded.entries;
+  lastExport = loaded.lastExport;
+  renderAll();
+  if (loaded.blocked) {
+    setNotice(notice, 'Browser storage is blocked. Pebbles cannot keep entries in this browser. Your text stays in the box.', true);
+  }
+
+  // Offline shell. If service workers are not available, the page still works online.
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    });
+  }
+})();
